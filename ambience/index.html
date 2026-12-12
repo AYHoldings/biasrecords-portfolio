@@ -20,7 +20,10 @@ main{height:auto;min-height:100%;display:block;padding:0;max-width:1000px}
 #performance .scroll-grip:last-child{padding-bottom:env(safe-area-inset-bottom);height:calc(26px + env(safe-area-inset-bottom))}
 #tools header h1{font-size:12px}
 #tools footer{margin-top:16px}
-</style></head><body><main><section id="controls" aria-label="Sound controls"><div class="section-label"><small>SOUND CONTROL</small><button id="playView" type="button">PLAY ↓</button></div><nav aria-label="Sound preset"><button data-tone="0" aria-pressed="true">MIST</button><button data-tone="2" aria-pressed="false">ETHER</button><button data-tone="1" aria-pressed="false">DEEP</button></nav><label>VOLUME<input id="vol" type="range" min="0" max="100" value="85" aria-label="Volume"></label></section><section id="performance" aria-label="Performance screen"><div class="scroll-grip" aria-label="Swipe to scroll to sound controls"><span></span></div><div id="pad" aria-label="Multitouch sound instrument"><canvas id="cv"></canvas><div id="hint"><b>◎</b>TOUCH TO EXIST<span>4 ambient voices · 5th finger kick</span></div><div id="unlock"><b>◎</b><button id="startAudio" type="button">START AUDIO</button><small id="unlockNote">Tap once to activate audio · All presets ready</small></div></div><div class="scroll-grip" aria-label="Swipe to scroll to tools"><span></span></div></section><section id="tools" aria-label="Tools"><header><h1>AMBIENCE</h1><small>PROTOTYPE 0.1.10</small></header><footer><small id="status" aria-live="polite">READY</small><small id="count">0 VOICES</small><a id="portfolioBack" href="../">biasRecords</a></footer><div style="text-align:center;margin-top:12px"><small id="touchdiag" style="font-size:9px">MAX 0 · CANCEL 0</small></div><div class="section-label" style="margin:12px 0 0"><small>PERFORMANCE</small><button id="backToPlay" type="button">PLAY ↑</button></div></section></main>
+#motion-control{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #202e30}
+#motion-control button{flex:none;min-height:36px;padding:7px 10px;font-size:10px;touch-action:manipulation}
+#motion-control small{flex:1;letter-spacing:.06em;font-variant-numeric:tabular-nums;line-height:1.5}
+</style></head><body><main><section id="controls" aria-label="Sound controls"><div class="section-label"><small>SOUND CONTROL</small><button id="playView" type="button">PLAY ↓</button></div><nav aria-label="Sound preset"><button data-tone="0" aria-pressed="true">MIST</button><button data-tone="2" aria-pressed="false">ETHER</button><button data-tone="1" aria-pressed="false">DEEP</button></nav><label>VOLUME<input id="vol" type="range" min="0" max="100" value="85" aria-label="Volume"></label><div id="motion-control" aria-label="Tilt filter controls"><button id="motionToggle" type="button" aria-pressed="true">TILT ON</button><button id="motionZero" type="button" aria-label="Recalibrate tilt filter">ZERO</button><small id="motionReadout" role="status">ZERO AT START</small></div></section><section id="performance" aria-label="Performance screen"><div class="scroll-grip" aria-label="Swipe to scroll to sound controls"><span></span></div><div id="pad" aria-label="Multitouch sound instrument"><canvas id="cv"></canvas><div id="hint"><b>◎</b>TOUCH TO EXIST<span>4 ambient voices · 5th finger kick</span></div><div id="unlock"><b>◎</b><button id="startAudio" type="button">START AUDIO</button><small id="unlockNote">Tap once to activate audio · All presets ready</small></div></div><div class="scroll-grip" aria-label="Swipe to scroll to tools"><span></span></div></section><section id="tools" aria-label="Tools"><header><h1>AMBIENCE</h1><small>PROTOTYPE 0.1.11</small></header><footer><small id="status" aria-live="polite">READY</small><small id="count">0 VOICES</small><a id="portfolioBack" href="../">biasRecords</a></footer><div style="text-align:center;margin-top:12px"><small id="touchdiag" style="font-size:9px">MAX 0 · CANCEL 0</small></div><div class="section-label" style="margin:12px 0 0"><small>PERFORMANCE</small><button id="backToPlay" type="button">PLAY ↑</button></div></section></main>
 <script>
 (()=>{'use strict';
 const pad=document.getElementById('pad'),canvas=document.getElementById('cv'),c=canvas.getContext('2d'),hint=document.getElementById('hint'),status=document.getElementById('status'),count=document.getElementById('count'),volume=document.getElementById('vol');
@@ -45,15 +48,71 @@ function unlockAudio(){
   setTimeout(()=>{if(attempt===unlockAttempt&&!unlocked){unlockNote.textContent='Tap again if audio has not started.';status.textContent='AUDIO WAITING'}},1500);
  }catch{unlockNote.textContent='Audio unavailable. Tap again.';status.textContent='AUDIO UNAVAILABLE'}
 }
-startAudio.addEventListener('click',e=>{e.stopPropagation();unlockAudio()});
+startAudio.addEventListener('click',e=>{e.stopPropagation();unlockAudio();if(motionEnabled)enableMotion()});
 for(const n of ['pointerdown','pointerup','touchstart','touchmove','touchend','touchcancel'])unlock.addEventListener(n,e=>e.stopPropagation(),{passive:true});
 function requireAudio(){unlocked=false;unlock.hidden=false;unlockNote.textContent='Tap to reactivate audio';status.textContent='AUDIO PAUSED'}
 
 volume.oninput=()=>{if(ac)master.gain.setTargetAtTime(Number(volume.value)/100*.42,ac.currentTime,.04)};
+// Tilt is a common logarithmic offset applied to each ambient voice's Y-axis cutoff.
+// The drum bus is intentionally unaffected.
+const motionToggle=document.getElementById('motionToggle'),motionZero=document.getElementById('motionZero'),motionReadout=document.getElementById('motionReadout');
+let motionEnabled=true,motionListening=false,motionPending=false,motionGeneration=0,motionTimer=0,zeroBeta=null,tiltDegrees=0,tiltOffset=0,lastTiltTime=0;
+const wrapDegrees=x=>((x+180)%360+360)%360-180;
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+function cutoff(v){return clamp((350+(1-v.y/h)*2600)*Math.pow(2,tiltOffset),20,ac?Math.min(20000,ac.sampleRate*.45):20000)}
+function applyTilt(){if(!ac||ac.state!=='running')return;const t=ac.currentTime;for(const v of active.values())if(v.audio)v.audio.filter.frequency.setTargetAtTime(cutoff(v),t,.07)}
+function resetTilt(message){zeroBeta=null;tiltDegrees=0;tiltOffset=0;lastTiltTime=0;applyTilt();motionReadout.textContent=message}
+function onOrientation(e){
+ if(!motionEnabled||!motionListening||!Number.isFinite(e.beta))return;
+ if(motionTimer){clearTimeout(motionTimer);motionTimer=0}
+ const now=performance.now();
+ if(zeroBeta===null){zeroBeta=e.beta;tiltDegrees=0;tiltOffset=0;lastTiltTime=now;applyTilt();motionReadout.textContent='0° · NEUTRAL';return}
+ const raw=clamp(wrapDegrees(e.beta-zeroBeta),-30,30),dt=clamp(now-lastTiltTime,0,100);lastTiltTime=now;
+ tiltDegrees+=(raw-tiltDegrees)*(1-Math.exp(-dt/80));
+ const magnitude=Math.abs(tiltDegrees);
+ tiltOffset=Math.sign(tiltDegrees)*clamp((magnitude-2)/28,0,1)*2;
+ applyTilt();
+ const d=Math.round(tiltDegrees);
+ motionReadout.textContent=(d>0?'+':'')+d+'° · '+(magnitude<=2?'NEUTRAL':tiltOffset>0?'OPEN':'CLOSE');
+}
+function stopMotion(message){
+ ++motionGeneration;motionPending=false;motionListening=false;clearTimeout(motionTimer);motionTimer=0;
+ window.removeEventListener('deviceorientation',onOrientation);
+ resetTilt(message);
+}
+function failMotion(message){stopMotion(message);motionEnabled=false;motionToggle.setAttribute('aria-pressed','false');motionToggle.textContent='TILT OFF'}
+function enableMotion(){
+ if(motionPending)return;
+ if(motionListening){resetTilt('ZEROING…');return}
+ const D=window.DeviceOrientationEvent;
+ if(!D){failMotion('NO SENSOR');return}
+ const generation=++motionGeneration;motionPending=true;motionReadout.textContent='SENSOR PERMISSION…';
+ function listen(){
+  if(generation!==motionGeneration||!motionEnabled)return;
+  motionPending=false;motionListening=true;resetTilt('ZEROING…');
+  window.addEventListener('deviceorientation',onOrientation,{passive:true});
+  motionTimer=setTimeout(()=>{if(generation===motionGeneration&&zeroBeta===null)motionReadout.textContent='NO DATA · RETRY TILT'},2500);
+ }
+ function denied(){if(generation===motionGeneration)failMotion('PERMISSION UNAVAILABLE')}
+ try{
+  // Safari requires this call within the original trusted click.
+  if(typeof D.requestPermission==='function')Promise.resolve(D.requestPermission()).then(p=>p==='granted'?listen():denied()).catch(denied);
+  else listen();
+ }catch{denied()}
+}
+motionToggle.addEventListener('click',()=>{
+ motionEnabled=!motionEnabled;motionToggle.setAttribute('aria-pressed',String(motionEnabled));motionToggle.textContent=motionEnabled?'TILT ON':'TILT OFF';
+ if(motionEnabled)enableMotion();else stopMotion('BYPASS');
+});
+motionZero.addEventListener('click',()=>{
+ if(!motionEnabled){motionEnabled=true;motionToggle.setAttribute('aria-pressed','true');motionToggle.textContent='TILT ON'}
+ if(motionListening)resetTilt('ZEROING…');else enableMotion();
+});
+
 const scales=[0,2,4,7,9,12,14,16,19,21];
 function frequency(x,m){return [130.813,65.406,196][m]*Math.pow(2,scales[Math.min(9,Math.max(0,Math.floor(x/w*10)))]/12)}
 function position(e){const r=pad.getBoundingClientRect();return{x:Math.max(0,Math.min(w,e.clientX-r.left)),y:Math.max(0,Math.min(h,e.clientY-r.top))}}
-function makeVoice(v){const t=ac.currentTime,env=ac.createGain(),filter=ac.createBiquadFilter(),pan=ac.createStereoPanner?ac.createStereoPanner():ac.createGain();filter.type='lowpass';filter.frequency.value=350+(1-v.y/h)*2600;filter.Q.value=.35;env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.18,t+1.1);if(pan.pan)pan.pan.value=(v.x/w*2-1)*.7;filter.connect(env);env.connect(pan);pan.connect(master);const base=frequency(v.x,v.mode),ratios=v.mode===2?[1,1.5,2,3]:[1,1,1.5,2];const osc=ratios.map((r,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.type=i===0&&v.mode===1?'triangle':'sine';o.frequency.value=base*r;o.detune.value=[-4,5,-2,3][i];g.gain.value=[.45,.26,.19,.10][i];o.connect(g);g.connect(filter);o.start(t);return{o,g,r}});v.audio={env,filter,pan,osc};v.audioStart=t}
+function makeVoice(v){const t=ac.currentTime,env=ac.createGain(),filter=ac.createBiquadFilter(),pan=ac.createStereoPanner?ac.createStereoPanner():ac.createGain();filter.type='lowpass';filter.frequency.value=cutoff(v);filter.Q.value=.35;env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.18,t+1.1);if(pan.pan)pan.pan.value=(v.x/w*2-1)*.7;filter.connect(env);env.connect(pan);pan.connect(master);const base=frequency(v.x,v.mode),ratios=v.mode===2?[1,1.5,2,3]:[1,1,1.5,2];const osc=ratios.map((r,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.type=i===0&&v.mode===1?'triangle':'sine';o.frequency.value=base*r;o.detune.value=[-4,5,-2,3][i];g.gain.value=[.45,.26,.19,.10][i];o.connect(g);g.connect(filter);o.start(t);return{o,g,r}});v.audio={env,filter,pan,osc};v.audioStart=t}
 let lastKick=-Infinity,kickContact=null;
 function triggerKick(){
  if(!unlocked||!ac||ac.state!=='running'||!kickBus)return false;
@@ -75,7 +134,7 @@ function begin(id,p,width,time){
 function move(id,p,width,time){
  const v=active.get(id);if(!v)return;Object.assign(v,position(p));
  if(width>1&&v.lastWidth>1){const dt=Math.max(8,time-v.lastTime);v.shrinkSpeed=v.shrinkSpeed*.65+Math.max(0,(v.lastWidth-width)/dt)*.35;v.lastWidth=width;v.lastTime=time}
- if(v.audio){const t=ac.currentTime;v.audio.filter.frequency.setTargetAtTime(350+(1-v.y/h)*2600,t,.12);if(v.audio.pan.pan)v.audio.pan.pan.setTargetAtTime((v.x/w*2-1)*.7,t,.12);const f=frequency(v.x,v.mode);v.audio.osc.forEach(a=>a.o.frequency.setTargetAtTime(f*a.r,t,.18))}
+ if(v.audio){const t=ac.currentTime;v.audio.filter.frequency.setTargetAtTime(cutoff(v),t,.12);if(v.audio.pan.pan)v.audio.pan.pan.setTargetAtTime((v.x/w*2-1)*.7,t,.12);const f=frequency(v.x,v.mode);v.audio.osc.forEach(a=>a.o.frequency.setTargetAtTime(f*a.r,t,.18))}
 }
 const touchMode='ontouchstart' in window||navigator.maxTouchPoints>0;
 const prevent=e=>{if(e.cancelable)e.preventDefault()};
