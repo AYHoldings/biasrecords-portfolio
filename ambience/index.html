@@ -23,7 +23,11 @@ main{height:auto;min-height:100%;display:block;padding:0;max-width:1000px}
 #motion-control{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #202e30}
 #motion-control button{flex:none;min-height:36px;padding:7px 10px;font-size:10px;touch-action:manipulation}
 #motion-control small{flex:1;letter-spacing:.06em;font-variant-numeric:tabular-nums;line-height:1.5}
-</style></head><body><main><section id="controls" aria-label="Sound controls"><div class="section-label"><small>SOUND CONTROL</small><button id="playView" type="button">PLAY ↓</button></div><nav aria-label="Sound preset"><button data-tone="0" aria-pressed="true">MIST</button><button data-tone="2" aria-pressed="false">ETHER</button><button data-tone="1" aria-pressed="false">DEEP</button></nav><label>VOLUME<input id="vol" type="range" min="0" max="100" value="85" aria-label="Volume"></label><div id="motion-control" aria-label="Motion filter controls"><button id="motionToggle" type="button" aria-pressed="true">MOTION ON</button><button id="motionZero" type="button" aria-label="Recalibrate motion filter">ZERO</button><small id="motionReadout" role="status">ZERO AT START</small></div></section><section id="performance" aria-label="Performance screen"><div class="scroll-grip" aria-label="Swipe to scroll to sound controls"><span></span></div><div id="pad" aria-label="Multitouch sound instrument"><canvas id="cv"></canvas><div id="hint"><b>◎</b>TOUCH TO EXIST<span>4 ambient voices · 5th finger kick</span></div><div id="unlock"><b>◎</b><button id="startAudio" type="button">START AUDIO</button><small id="unlockNote">Tap once to activate audio · All presets ready</small></div></div><div class="scroll-grip" aria-label="Swipe to scroll to tools"><span></span></div></section><section id="tools" aria-label="Tools"><header><h1>AMBIENCE</h1><small>PROTOTYPE 0.1.12</small></header><footer><small id="status" aria-live="polite">READY</small><small id="count">0 VOICES</small><a id="portfolioBack" href="../">biasRecords</a></footer><div style="text-align:center;margin-top:12px"><small id="touchdiag" style="font-size:9px">MAX 0 · CANCEL 0</small></div><div class="section-label" style="margin:12px 0 0"><small>PERFORMANCE</small><button id="backToPlay" type="button">PLAY ↑</button></div></section></main>
+#sensitivity-control{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;row-gap:0;margin-top:10px}
+#sensitivity-control input{grid-column:1/-1;width:100%;margin:0;min-height:34px;touch-action:pan-x}
+#sensitivity-control .sense-labels{grid-column:1/-1;display:flex;justify-content:space-between}
+#sensitivity-control output{font:11px system-ui;color:#c7e3df;font-variant-numeric:tabular-nums}
+</style></head><body><main><section id="controls" aria-label="Sound controls"><div class="section-label"><small>SOUND CONTROL</small><button id="playView" type="button">PLAY ↓</button></div><nav aria-label="Sound preset"><button data-tone="0" aria-pressed="true">MIST</button><button data-tone="2" aria-pressed="false">ETHER</button><button data-tone="1" aria-pressed="false">DEEP</button></nav><label>VOLUME<input id="vol" type="range" min="0" max="100" value="85" aria-label="Volume"></label><div id="motion-control" aria-label="Motion filter controls"><button id="motionToggle" type="button" aria-pressed="true">MOTION ON</button><button id="motionZero" type="button" aria-label="Recalibrate motion filter">ZERO</button><small id="motionReadout" role="status">ZERO AT START</small></div><div id="sensitivity-control"><label for="motionSensitivity">MOTION SENSITIVITY</label><output id="sensitivityValue" for="motionSensitivity">75%</output><input id="motionSensitivity" type="range" min="0" max="100" step="1" value="75" aria-label="Motion sensitivity"><div class="sense-labels"><small>DANCE / LOW</small><small>GENTLE / HIGH</small></div></div></section><section id="performance" aria-label="Performance screen"><div class="scroll-grip" aria-label="Swipe to scroll to sound controls"><span></span></div><div id="pad" aria-label="Multitouch sound instrument"><canvas id="cv"></canvas><div id="hint"><b>◎</b>TOUCH TO EXIST<span>4 ambient voices · 5th finger kick</span></div><div id="unlock"><b>◎</b><button id="startAudio" type="button">START AUDIO</button><small id="unlockNote">Tap once to activate audio · All presets ready</small></div></div><div class="scroll-grip" aria-label="Swipe to scroll to tools"><span></span></div></section><section id="tools" aria-label="Tools"><header><h1>AMBIENCE</h1><small>PROTOTYPE 0.1.13</small></header><footer><small id="status" aria-live="polite">READY</small><small id="count">0 VOICES</small><a id="portfolioBack" href="../">biasRecords</a></footer><div style="text-align:center;margin-top:12px"><small id="touchdiag" style="font-size:9px">MAX 0 · CANCEL 0</small></div><div class="section-label" style="margin:12px 0 0"><small>PERFORMANCE</small><button id="backToPlay" type="button">PLAY ↑</button></div></section></main>
 <script>
 (()=>{'use strict';
 const pad=document.getElementById('pad'),canvas=document.getElementById('cv'),c=canvas.getContext('2d'),hint=document.getElementById('hint'),status=document.getElementById('status'),count=document.getElementById('count'),volume=document.getElementById('vol');
@@ -57,6 +61,13 @@ volume.oninput=()=>{if(ac)master.gain.setTargetAtTime(Number(volume.value)/100*.
 const motionToggle=document.getElementById('motionToggle'),motionZero=document.getElementById('motionZero'),motionReadout=document.getElementById('motionReadout');
 let motionEnabled=true,motionPending=false,motionGeneration=0,motionTimer=0,decayTimer=0,orientationListening=false,accelListening=false;
 let zeroBeta=null,tiltDegrees=0,tiltOffset=0,lastTiltTime=0,movement=0,lastAccelTime=0,lastTick=0,gravity=null,accelSeen=false;
+const motionSensitivity=document.getElementById('motionSensitivity'),sensitivityValue=document.getElementById('sensitivityValue');
+let sensitivity=75;
+try{const saved=localStorage.getItem('ambience.motionSensitivity');if(saved!==null&&Number.isFinite(Number(saved)))sensitivity=Math.max(0,Math.min(100,Math.round(Number(saved))))}catch{}
+function renderSensitivity(){motionSensitivity.value=String(sensitivity);sensitivityValue.textContent=sensitivity+'%'}
+renderSensitivity();
+motionSensitivity.addEventListener('input',()=>{sensitivity=Number(motionSensitivity.value);renderSensitivity();try{localStorage.setItem('ambience.motionSensitivity',String(sensitivity))}catch{}});
+function sensitivityScale(){return Math.pow(6,(75-sensitivity)/75)}
 const wrapDegrees=x=>((x+180)%360+360)%360-180;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 function cutoff(v){return clamp((350+(1-v.y/h)*2600)*Math.pow(2,tiltOffset+movement),20,ac?Math.min(20000,ac.sampleRate*.45):20000)}
@@ -88,7 +99,8 @@ function onAcceleration(e){
  }else return;
  lastAccelTime=now;accelSeen=true;
  // Low threshold, concave response and early saturation: small sways are musical.
- const intensity=Math.pow(clamp((Math.hypot(x,y,z)-.15)/1.65,0,1),.7);
+ const scale=sensitivityScale();
+ const intensity=Math.pow(clamp((Math.hypot(x,y,z)-.15*scale)/(1.65*scale),0,1),.7);
  const tau=intensity>movement?100:500;
  movement+=(intensity-movement)*(1-Math.exp(-dt/tau));
  if(movement<.002)movement=0;
