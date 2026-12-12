@@ -27,11 +27,11 @@ main{height:auto;min-height:100%;display:block;padding:0;max-width:1000px}
 #sensitivity-control input{grid-column:1/-1;width:100%;margin:0;min-height:34px;touch-action:pan-x}
 #sensitivity-control .sense-labels{grid-column:1/-1;display:flex;justify-content:space-between}
 #sensitivity-control output{font:11px system-ui;color:#c7e3df;font-variant-numeric:tabular-nums}
-</style></head><body><main><section id="controls" aria-label="Sound controls"><div class="section-label"><small>SOUND CONTROL</small><button id="playView" type="button">PLAY ↓</button></div><nav aria-label="Sound preset"><button data-tone="0" aria-pressed="true">MIST</button><button data-tone="2" aria-pressed="false">ETHER</button><button data-tone="1" aria-pressed="false">DEEP</button></nav><label>VOLUME<input id="vol" type="range" min="0" max="100" value="85" aria-label="Volume"></label><div id="motion-control" aria-label="Motion filter controls"><button id="motionToggle" type="button" aria-pressed="true">MOTION ON</button><button id="motionZero" type="button" aria-label="Recalibrate motion filter">ZERO</button><small id="motionReadout" role="status">ZERO AT START</small></div><div id="sensitivity-control"><label for="motionSensitivity">MOTION SENSITIVITY</label><output id="sensitivityValue" for="motionSensitivity">75%</output><input id="motionSensitivity" type="range" min="0" max="100" step="1" value="75" aria-label="Motion sensitivity"><div class="sense-labels"><small>DANCE / LOW</small><small>GENTLE / HIGH</small></div></div></section><section id="performance" aria-label="Performance screen"><div class="scroll-grip" aria-label="Swipe to scroll to sound controls"><span></span></div><div id="pad" aria-label="Multitouch sound instrument"><canvas id="cv"></canvas><div id="hint"><b>◎</b>TOUCH TO EXIST<span>4 ambient voices · 5th finger kick</span></div><div id="unlock"><b>◎</b><button id="startAudio" type="button">START AUDIO</button><small id="unlockNote">Tap once to activate audio · All presets ready</small></div></div><div class="scroll-grip" aria-label="Swipe to scroll to tools"><span></span></div></section><section id="tools" aria-label="Tools"><header><h1>AMBIENCE</h1><small>PROTOTYPE 0.1.13</small></header><footer><small id="status" aria-live="polite">READY</small><small id="count">0 VOICES</small><a id="portfolioBack" href="../">biasRecords</a></footer><div style="text-align:center;margin-top:12px"><small id="touchdiag" style="font-size:9px">MAX 0 · CANCEL 0</small></div><div class="section-label" style="margin:12px 0 0"><small>PERFORMANCE</small><button id="backToPlay" type="button">PLAY ↑</button></div></section></main>
+</style></head><body><main><section id="controls" aria-label="Sound controls"><div class="section-label"><small>SOUND CONTROL</small><button id="playView" type="button">PLAY ↓</button></div><nav aria-label="Sound preset"><button data-tone="0" aria-pressed="true">MIST</button><button data-tone="2" aria-pressed="false">ETHER</button><button data-tone="1" aria-pressed="false">DEEP</button></nav><label>VOLUME<input id="vol" type="range" min="0" max="100" value="85" aria-label="Volume"></label><div id="motion-control" aria-label="Motion filter controls"><button id="motionToggle" type="button" aria-pressed="true">MOTION ON</button><button id="motionZero" type="button" aria-label="Recalibrate motion filter">ZERO</button><small id="motionReadout" role="status">ZERO AT START</small></div><div id="sensitivity-control"><label for="motionSensitivity">MOTION SENSITIVITY</label><output id="sensitivityValue" for="motionSensitivity">75%</output><input id="motionSensitivity" type="range" min="0" max="100" step="1" value="75" aria-label="Motion sensitivity"><div class="sense-labels"><small>DANCE / LOW</small><small>GENTLE / HIGH</small></div></div></section><section id="performance" aria-label="Performance screen"><div class="scroll-grip" aria-label="Swipe to scroll to sound controls"><span></span></div><div id="pad" aria-label="Multitouch sound instrument"><canvas id="cv"></canvas><div id="hint"><b>◎</b>TOUCH TO EXIST<span>4 ambient voices · 5th finger kick</span></div><div id="unlock"><b>◎</b><button id="startAudio" type="button">START AUDIO</button><small id="unlockNote">Tap once to activate audio · All presets ready</small></div></div><div class="scroll-grip" aria-label="Swipe to scroll to tools"><span></span></div></section><section id="tools" aria-label="Tools"><header><h1>AMBIENCE</h1><small>PROTOTYPE 0.1.14</small></header><footer><small id="status" aria-live="polite">READY</small><small id="count">0 VOICES</small><a id="portfolioBack" href="../">biasRecords</a></footer><div style="text-align:center;margin-top:12px"><small id="touchdiag" style="font-size:9px">MAX 0 · CANCEL 0</small></div><div class="section-label" style="margin:12px 0 0"><small>PERFORMANCE</small><button id="panic" type="button">STOP ALL</button><button id="backToPlay" type="button">PLAY ↑</button></div></section></main>
 <script>
 (()=>{'use strict';
 const pad=document.getElementById('pad'),canvas=document.getElementById('cv'),c=canvas.getContext('2d'),hint=document.getElementById('hint'),status=document.getElementById('status'),count=document.getElementById('count'),volume=document.getElementById('vol');
-let ac,master,kickBus,mode=0,w=1,h=1,unlocked=false,unlockAttempt=0;const unlock=document.getElementById('unlock'),startAudio=document.getElementById('startAudio'),unlockNote=document.getElementById('unlockNote');const MAX_VOICES=4;const active=new Map(),visuals=[],ignoredTouches=new Set();
+let ac,master,kickBus,mode=0,w=1,h=1,unlocked=false,unlockAttempt=0;const unlock=document.getElementById('unlock'),startAudio=document.getElementById('startAudio'),unlockNote=document.getElementById('unlockNote');const MAX_VOICES=4;const active=new Map(),visuals=[],ignoredTouches=new Set(),recovering=new Map();
 function resize(){const r=pad.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);w=Math.max(1,r.width);h=Math.max(1,r.height);canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);c.setTransform(d,0,0,d,0,0)}
 new ResizeObserver(resize).observe(pad);resize();
 if(new URLSearchParams(location.search).get('from')==='layer02'){const back=document.getElementById('portfolioBack');back.href='../demo/biasRecords_layer02.html#interactive-sound';back.textContent='← Back to sounds';}
@@ -176,29 +176,70 @@ const touchMode='ontouchstart' in window||navigator.maxTouchPoints>0;
 const prevent=e=>{if(e.cancelable)e.preventDefault()};
 const widthOf=t=>2*(t.radiusX||0);
 let cancelCount=0,maxTouches=0;
+const RECOVERY_HOLD=1.2,RECOVERY_TAU=1.5,RECOVERY_MS=7500;
 function updateDiag(){document.getElementById('touchdiag').textContent='MAX '+maxTouches+' · CANCEL '+cancelCount}
+function cancelEnvelope(g,t){
+ try{if(typeof g.cancelAndHoldAtTime==='function'){g.cancelAndHoldAtTime(t);return}}catch{}
+ const level=Math.max(0,g.value);g.cancelScheduledValues(t);g.setValueAtTime(level,t);
+}
+function recoveryFade(v,now){return v.uncertainSince==null?1:Math.exp(-Math.max(0,(now-v.uncertainSince)/1000-RECOVERY_HOLD)/RECOVERY_TAU)}
+function loseTouch(id){
+ const v=active.get(id);if(!v||recovering.has(id))return;
+ v.uncertainSince=performance.now();
+ if(v.audio&&ac&&ac.state==='running'){const t=ac.currentTime,g=v.audio.env.gain;cancelEnvelope(g,t);g.setTargetAtTime(0,t+RECOVERY_HOLD,RECOVERY_TAU)}
+ const timer=setTimeout(()=>{if(recovering.has(id)){release(id,false,.65);if(active.size&&!recovering.size)status.textContent='AUDIO ACTIVE'}},RECOVERY_MS);
+ recovering.set(id,timer);
+}
+function clearRecovery(id){if(!recovering.has(id))return;clearTimeout(recovering.get(id));recovering.delete(id)}
+function restoreVoice(oldId,newId,t,time){
+ const v=active.get(oldId);if(!v)return false;
+ clearRecovery(oldId);active.delete(oldId);active.set(newId,v);v.uncertainSince=null;v.lastWidth=widthOf(t);v.lastTime=time;v.shrinkSpeed=0;
+ if(v.audio&&ac&&ac.state==='running'){const at=ac.currentTime,g=v.audio.env.gain;cancelEnvelope(g,at);g.setTargetAtTime(.18,at,.12)}
+ move(newId,t,widthOf(t),time);return true;
+}
+function nearestRecovery(t){
+ const p=position(t);let best=null,dist=Infinity;
+ for(const id of recovering.keys()){const v=active.get(id);if(!v)continue;const d=Math.hypot(v.x-p.x,v.y-p.y);if(d<dist){best=id;dist=d}}
+ return best;
+}
 if(touchMode){
  function syncTouches(e){
   prevent(e);
   const touches=Array.from(e.touches).filter(t=>pad.contains(t.target)&&!unlock.contains(t.target));
-  const live=new Set(touches.map(t=>'t'+t.identifier));
+  const live=new Set(touches.map(t=>'t'+t.identifier)),changed=new Set(Array.from(e.changedTouches).map(t=>'t'+t.identifier));
   maxTouches=Math.max(maxTouches,touches.length);
-  const isCancel=e.type==='touchcancel';
+  const isCancel=e.type==='touchcancel',isEnd=e.type==='touchend',isStart=e.type==='touchstart';
+  const wasRecovering=recovering.size>0;
   if(kickContact!==null&&!live.has(kickContact))kickContact=null;
   for(const id of ignoredTouches)if(!live.has(id))ignoredTouches.delete(id);
-  for(const id of active.keys())if(id.startsWith('t')&&!live.has(id))release(id,isCancel);
-  for(const t of touches){const id='t'+t.identifier;if(active.has(id))move(id,t,widthOf(t),e.timeStamp)}
+  for(const id of [...active.keys()]){
+   if(!id.startsWith('t'))continue;
+   if(live.has(id)){
+    if(recovering.has(id)&&!isCancel){const t=touches.find(t=>'t'+t.identifier===id);restoreVoice(id,id,t,e.timeStamp)}
+    continue;
+   }
+   if(isEnd&&changed.has(id)){release(id,false);continue}
+   if(isCancel||recovering.has(id)||!changed.has(id))loseTouch(id);
+   else release(id,false);
+  }
+  for(const t of touches){const id='t'+t.identifier;if(active.has(id)&&!recovering.has(id))move(id,t,widthOf(t),e.timeStamp)}
   let kicked=false;
-  if(e.type==='touchstart'){
-   for(const t of Array.from(e.changedTouches)){
-    const id='t'+t.identifier;
-    if(!live.has(id)||active.has(id)||ignoredTouches.has(id)||id===kickContact)continue;
+  if(!isCancel&&(isStart||wasRecovering||recovering.size||e.type==='touchmove')){
+   const fresh=touches.filter(t=>{const id='t'+t.identifier;return !active.has(id)&&!ignoredTouches.has(id)&&id!==kickContact});
+   const radius=Math.max(44,Math.min(120,Math.min(w,h)*.20)),pairs=[];
+   for(const t of fresh){const p=position(t);for(const oldId of recovering.keys()){const v=active.get(oldId);if(v){const d=Math.hypot(v.x-p.x,v.y-p.y);if(d<=radius)pairs.push({t,oldId,d})}}}
+   pairs.sort((a,b)=>a.d-b.d);
+   for(const {t,oldId} of pairs){const id='t'+t.identifier;if(recovering.has(oldId)&&!active.has(id))restoreVoice(oldId,id,t,e.timeStamp)}
+   for(const t of fresh){
+    const id='t'+t.identifier;if(active.has(id)||ignoredTouches.has(id)||id===kickContact)continue;
+    if(active.size>=MAX_VOICES&&recovering.size){const oldId=nearestRecovery(t);if(oldId!==null)release(oldId,false,.75)}
     if(active.size<MAX_VOICES){begin(id,t,widthOf(t),e.timeStamp);continue}
     ignoredTouches.add(id);
-    if(kickContact===null){kickContact=id;kicked=triggerKick()||kicked}
+    if(isStart&&changed.has(id)&&kickContact===null&&recovering.size===0&&active.size===MAX_VOICES){kickContact=id;kicked=triggerKick()||kicked}
    }
   }
-  if(isCancel){cancelCount++;status.textContent='TOUCH CANCEL · '+maxTouches+' MAX'}
+  if(isCancel)cancelCount++;
+  if(recovering.size)status.textContent='RECOVERY · '+recovering.size+' HELD';
   else if(kicked)status.textContent='KICK';
   else if(active.size&&ac&&ac.state==='running')status.textContent='AUDIO ACTIVE';
   else if(!active.size&&ac&&ac.state==='running')status.textContent='READY';
@@ -211,13 +252,14 @@ pad.addEventListener('pointerdown',e=>{if(touchMode&&e.pointerType==='touch')ret
 window.addEventListener('pointermove',e=>{if(active.has('p'+e.pointerId)){prevent(e);move('p'+e.pointerId,e,e.width,e.timeStamp)}},{passive:false});
 window.addEventListener('pointerup',e=>release('p'+e.pointerId));
 window.addEventListener('pointercancel',e=>release('p'+e.pointerId,true));
-function release(id,cancel=false,overrideRelease){const v=active.get(id);if(!v)return;active.delete(id);v.released=performance.now();v.release=overrideRelease??(cancel?.5:v.hasWidth&&v.shrinkSpeed>0?Math.max(.5,Math.min(1,1-v.shrinkSpeed*2)):.75);if(v.audio){const t=ac.currentTime,g=v.audio.env.gain;try{if(g.cancelAndHoldAtTime)g.cancelAndHoldAtTime(t);else throw Error()}catch{const level=.18*Math.min(1,Math.max(0,(t-v.audioStart)/1.1));g.cancelScheduledValues(t);g.setValueAtTime(level,t)}g.linearRampToValueAtTime(0,t+v.release);v.audio.osc.forEach(a=>{a.o.stop(t+v.release+.02)});v.audio.osc[0].o.onended=()=>{v.audio.filter.disconnect();v.audio.env.disconnect();v.audio.pan.disconnect();v.audio.osc.forEach(a=>{a.o.disconnect();a.g.disconnect()})}}updateCount();if(!active.size&&ac&&ac.state==='running')status.textContent='READY'}
+function release(id,cancel=false,overrideRelease){clearRecovery(id);const v=active.get(id);if(!v)return;active.delete(id);v.released=performance.now();v.releaseScale=recoveryFade(v,v.released);v.uncertainSince=null;v.release=overrideRelease??(cancel?.5:v.hasWidth&&v.shrinkSpeed>0?Math.max(.5,Math.min(1,1-v.shrinkSpeed*2)):.75);if(v.audio){const t=ac.currentTime,g=v.audio.env.gain;cancelEnvelope(g,t);g.linearRampToValueAtTime(0,t+v.release);v.audio.osc.forEach(a=>{a.o.stop(t+v.release+.02)});v.audio.osc[0].o.onended=()=>{v.audio.filter.disconnect();v.audio.env.disconnect();v.audio.pan.disconnect();v.audio.osc.forEach(a=>{a.o.disconnect();a.g.disconnect()})}}updateCount();if(!active.size&&ac&&ac.state==='running')status.textContent='READY'}
 function stopAll(reason){ignoredTouches.clear();kickContact=null;for(const k of [...active.keys()])release(k,true);status.textContent=reason}
 window.addEventListener('blur',()=>{for(const k of [...active.keys()])if(k.startsWith('p'))release(k,true)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAll('PAGE HIDDEN');else if(unlocked&&ac&&ac.state!=='running')requireAudio()});
 window.addEventListener('pagehide',()=>stopAll('PAGE HIDDEN'));
+document.getElementById('panic').addEventListener('click',()=>stopAll('READY'));
 pad.addEventListener('contextmenu',prevent);pad.addEventListener('selectstart',prevent);pad.addEventListener('dragstart',prevent);
 document.querySelectorAll('button[data-tone]').forEach(b=>b.onclick=()=>{mode=Number(b.dataset.tone);document.querySelectorAll('button[data-tone]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});
-function draw(t){c.fillStyle='#080d10';c.fillRect(0,0,w,h);const colors=['111,220,189','94,134,223','185,142,230'];for(let j=visuals.length-1;j>=0;j--){const v=visuals[j],age=(t-v.born)/1000,decay=v.released===null?1:Math.max(0,1-(t-v.released)/1000/v.release);if(decay<=0){visuals.splice(j,1);continue}const a=Math.min(1,Math.max(0,age)*.92)*decay,r=24+Math.min(1,age/3)*Math.min(w,h)*.56,rgb=colors[v.mode];const grad=c.createRadialGradient(v.x,v.y,1,v.x,v.y,Math.max(1,r));grad.addColorStop(0,'rgba('+rgb+','+a*.52+')');grad.addColorStop(.3,'rgba('+rgb+','+a*.17+')');grad.addColorStop(1,'rgba('+rgb+',0)');c.fillStyle=grad;c.fillRect(v.x-r,v.y-r,r*2,r*2);for(let i=0;i<6;i++){const p=(age*.22+i/6)%1,rr=10+p*r;c.beginPath();c.ellipse(v.x,v.y,rr,rr*(.85+.1*Math.sin(age+i)),age*.1+i*.12,0,Math.PI*2);c.strokeStyle='rgba('+rgb+','+a*(1-p)*.32+')';c.lineWidth=.8;c.stroke()}for(let i=0;i<38;i++){const ang=i*2.399+age*.14,dist=Math.sqrt(i/38)*r*.85;c.beginPath();c.arc(v.x+Math.cos(ang)*dist,v.y+Math.sin(ang)*dist,i%5===0?1.5:.6,0,Math.PI*2);c.fillStyle='rgba('+rgb+','+a*(.15+i%5*.07)+')';c.fill()}c.beginPath();c.arc(v.x,v.y,3,0,Math.PI*2);c.fillStyle='rgba(230,255,250,'+a+')';c.fill()}requestAnimationFrame(draw)}requestAnimationFrame(draw);
+function draw(t){c.fillStyle='#080d10';c.fillRect(0,0,w,h);const colors=['111,220,189','94,134,223','185,142,230'];for(let j=visuals.length-1;j>=0;j--){const v=visuals[j],age=(t-v.born)/1000,decay=v.released===null?1:Math.max(0,1-(t-v.released)/1000/v.release);if(decay<=0){visuals.splice(j,1);continue}const a=Math.min(1,Math.max(0,age)*.92)*decay*recoveryFade(v,t)*(v.releaseScale??1),r=24+Math.min(1,age/3)*Math.min(w,h)*.56,rgb=colors[v.mode];const grad=c.createRadialGradient(v.x,v.y,1,v.x,v.y,Math.max(1,r));grad.addColorStop(0,'rgba('+rgb+','+a*.52+')');grad.addColorStop(.3,'rgba('+rgb+','+a*.17+')');grad.addColorStop(1,'rgba('+rgb+',0)');c.fillStyle=grad;c.fillRect(v.x-r,v.y-r,r*2,r*2);for(let i=0;i<6;i++){const p=(age*.22+i/6)%1,rr=10+p*r;c.beginPath();c.ellipse(v.x,v.y,rr,rr*(.85+.1*Math.sin(age+i)),age*.1+i*.12,0,Math.PI*2);c.strokeStyle='rgba('+rgb+','+a*(1-p)*.32+')';c.lineWidth=.8;c.stroke()}for(let i=0;i<38;i++){const ang=i*2.399+age*.14,dist=Math.sqrt(i/38)*r*.85;c.beginPath();c.arc(v.x+Math.cos(ang)*dist,v.y+Math.sin(ang)*dist,i%5===0?1.5:.6,0,Math.PI*2);c.fillStyle='rgba('+rgb+','+a*(.15+i%5*.07)+')';c.fill()}c.beginPath();c.arc(v.x,v.y,3,0,Math.PI*2);c.fillStyle='rgba(230,255,250,'+a+')';c.fill()}requestAnimationFrame(draw)}requestAnimationFrame(draw);
 })();
 </script></body></html>
