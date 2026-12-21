@@ -18,7 +18,7 @@ function say(text){$('notice').textContent=text;clearTimeout(noticeTimer)}
 function settings(t){return {level:78,pan:0,low:0,mid:0,high:0,reverb:12,delay:5,mute:false,solo:false}}
 for(const toy of TOYS)tracks[toy.id]={...settings(toy),toy};
 function engine(id){try{return frames[id]?.contentWindow?.ToyEngine||null}catch{return null}}
-function command(id,c,remote='mixer'){let e=engine(id);if(e)e.command(c,remote)}
+function command(id,c,remote='mixer'){let e=engine(id);if(e)return e.command(c,remote)}
 function context(){
  if(ac)return ac;
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('Web Audio unavailable');
@@ -111,13 +111,13 @@ function updatePlaybackUI(){
 }
 let initial=location.hash.slice(1);selectToy(initial==='mixer'||frames[initial]?initial:'ambient',false);
 window.addEventListener('hashchange',()=>selectToy(location.hash.slice(1),false));window.addEventListener('popstate',()=>selectToy(location.hash.slice(1),false));$('home').onclick=()=>selectToy('ambient');
-async function playChannel(id){if(!engine(id))return;if(!await startAudio(false))return;command(id,{type:'play'});updatePlaybackUI();broadcast()}
+async function playChannel(id){if(!engine(id))return;if(!await startAudio(false))return;await command(id,{type:'play'});updatePlaybackUI();broadcast()}
 function stopChannel(id){command(id,{type:'stop'});updatePlaybackUI();broadcast()}
 $('audioStart').onclick=()=>startAudio(true);
 $('bpm').onchange=()=>setTempo($('bpm').value);
 $('toyPlay').onclick=()=>playChannel(selected);
 $('toyStop').onclick=()=>stopChannel(selected);
-$('play').onclick=async()=>{if(!await startAudio(false))return;for(let toy of TOYS)command(toy.id,{type:'play'});say('5つの楽器を再生。個別にSTOP／MUTEできます。');updatePlaybackUI();broadcast()};
+$('play').onclick=async()=>{if(!await startAudio(false))return;await Promise.all(TOYS.map(toy=>command(toy.id,{type:'play'})));say('5つの楽器を再生。個別にSTOP／MUTEできます。');updatePlaybackUI();broadcast()};
 function stopAll(){for(const toy of TOYS)command(toy.id,{type:'stop'});say('すべての楽器を停止しました。録音ループは保持されます。');updatePlaybackUI();broadcast()}
 $('stop').onclick=$('quickStop').onclick=stopAll;
 $('sync').onclick=()=>{command('ambient',{type:'sync'});command('orbit',{type:'sync'});say('AmbientループとOrbitの位相をリセット。');broadcast()};
@@ -125,15 +125,16 @@ setInterval(updatePlaybackUI,250);
 function snapshot(){let toys={};for(let t of TOYS){let e=engine(t.id);if(e)toys[t.id]=e.getState()}return{kind:'state',audio:ac?.state==='running',tempo,toys}}
 function broadcast(){if(bus)try{bus.postMessage(snapshot())}catch{}}
 if(bus){
- bus.onmessage=e=>{
-  let a=e.data;if(a?.kind!=='command'||!tracks[a.toy]||typeof a.remote!=='string'||!a.command)return;let c=a.command,was=remotes.has(a.remote);remotes.set(a.remote,{time:Date.now(),toy:a.toy});
+ bus.onmessage=async e=>{
+  let a=e.data;if(a?.kind!=='command'||!tracks[a.toy]||typeof a.remote!=='string'||!a.command)return;let c=a.command;remotes.set(a.remote,{time:Date.now(),toy:a.toy});
   if(c.type==='gone'){command(a.toy,{type:'gone'},a.remote);remotes.delete(a.remote);broadcast();return}
-  if(c.type==='hello'){if(!was)broadcast();return}
+  if(c.type==='hello'){broadcast();return}
   if(c.type==='selectMic'){selectToy('echo');say('マイクはミキサー本体のEcho画面でSTART MICを押してください。');broadcast();return}
   if(c.type==='setting'&&c.key==='bpm'&&(a.toy==='ambient'||a.toy==='orbit')){setTempo(c.value);return}
   if(c.type!=='setting'&&c.type!=='planet'&&c.type!=='tilt'&&c.type!=='clear'&&c.type!=='up'&&c.type!=='move'&&c.type!=='stop'&&ac?.state!=='running'){say('リモートで演奏するにはミキサーのSTART AUDIOを押してください。');broadcast();return}
-  command(a.toy,c,a.remote);if(c.type!=='move'&&c.type!=='tilt')broadcast();
+  await command(a.toy,c,a.remote);if(c.type!=='move'&&c.type!=='tilt'){updatePlaybackUI();broadcast();}
  };
+ window.addEventListener('pageshow',broadcast);document.addEventListener('visibilitychange',()=>{if(!document.hidden)broadcast();});
  setInterval(()=>{let now=Date.now();for(let [key,r] of remotes){if(now-r.time>12000){command(r.toy,{type:'gone'},key);remotes.delete(key)}}$('remoteCount').textContent=remotes.size+' REMOTE'+(remotes.size===1?'':'S');broadcast()},500);
 }else say('このブラウザではタブ間通信が利用できません。ミキサー内の楽器は使用できます。');
 function pack(){let strips={};for(let t of TOYS){let o=tracks[t.id];strips[t.id]={level:o.level,pan:o.pan,low:o.low,mid:o.mid,high:o.high,reverb:o.reverb,delay:o.delay,mute:o.mute,solo:o.solo}}return{v:1,tempo,master:{level:master.level,mute:master.mute},strips,toys:snapshot().toys}}
