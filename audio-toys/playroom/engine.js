@@ -264,10 +264,11 @@ function command(c,remote='studio'){
  }
 }
 window.ToyEngine={command,getState,applyPreset,setTempo:n=>{if('bpm' in settings[mode]&&settings[mode].bpm!==n)applySetting('bpm',n)}};
-if(remoteId&&typeof BroadcastChannel==='undefined'){$('remoteBanner').hidden=false;$('remoteBanner').textContent='REMOTE NOT SUPPORTED · タブ間通信非対応';}
+function remoteUnavailable(banner){banner.textContent='別タブのミキサーに未接続 · ';let link=document.createElement('a');link.href=(location.pathname.endsWith('/toy.html')?'playroom/room.html':'room.html')+'#'+(configs[params.get('toy')]?params.get('toy'):mode);link.textContent='スタジオを開く';link.style.textDecoration='underline';link.title='新しいスタジオを同じタブで開きます';banner.append(link);}
+if(remoteId&&typeof BroadcastChannel==='undefined'){$('remoteBanner').hidden=false;remoteUnavailable($('remoteBanner'));}
 if(remoteId&&typeof BroadcastChannel!=='undefined'){
  remoteBus=new BroadcastChannel('biasrecords-studio:'+remoteId);
- const banner=$('remoteBanner');banner.hidden=false;banner.textContent='STUDIO REMOTE · ミキサーとの接続待ち';
+ const banner=$('remoteBanner');banner.hidden=false;remoteUnavailable(banner);
  remoteBus.onmessage=e=>{
   const a=e.data;if(a?.kind!=='state'||!a.toys?.[mode])return;
   let reconnecting=!remoteLive;
@@ -295,7 +296,7 @@ if(remoteId&&typeof BroadcastChannel!=='undefined'){
   if(remoteLive&&Date.now()-remoteLast>10000){
    remoteLive=false;remoteAudio=false;remoteSnapshot='';remoteRunning=false;remotePlayback='CONNECTING';remoteVisual=null;remoteEditUntil=0;remoteRenderPending=false;
    ambientAuto=gravityAuto=orbitRunning=rainRunning=echoDemo=remoteMicActive=false;balls.length=0;drops.length=0;ripples.length=0;
-   banner.textContent='STUDIO REMOTE · ミキサーとの接続待ち';renderControls();updateStatus();updateStage();
+   remoteUnavailable(banner);renderControls();updateStatus();updateStage();
   }
   sendRemote({type:'hello'});
  },2000);
