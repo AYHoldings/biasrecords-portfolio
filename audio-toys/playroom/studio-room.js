@@ -8,7 +8,8 @@ const TOYS=[
  {id:'rain',name:'Rain',color:'#8ad5ff',icon:'⋱'}
 ];
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
-let tempo=90,selected='ambient',ac=null,masterGain=null,limiter=null,masterMeter=null,recordDest=null,reverb=null,delay=null,feedback=null,recorder=null,recordBlob=null,objectUrl=null,recordStarted=0,audioState='idle';
+let tempo=90,selected='ambient',ac=null,masterGain=null,limiter=null,masterMeter=null,reverb=null,delay=null,feedback=null,recordBlob=null,objectUrl=null,recordStarted=0,audioState='idle';
+let recordState='idle',recordJob=null,captureModule=null;
 let tracks={},frames={},remotes=new Map(),ui={},master={level:72,mute:false};
 const params=new URLSearchParams(location.search),random=()=>window.crypto?.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now();
 let session=params.get('session')||random();params.set('session',session);history.replaceState(null,'',location.pathname+'?'+params.toString()+(location.hash||'#ambient'));
@@ -27,7 +28,6 @@ function context(){
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('Web Audio unavailable');
  ac=new AC();masterGain=ac.createGain();limiter=ac.createDynamicsCompressor();limiter.threshold.value=-15;limiter.knee.value=16;limiter.ratio.value=5;limiter.attack.value=.005;limiter.release.value=.22;masterMeter=ac.createAnalyser();masterMeter.fftSize=512;
  masterGain.connect(limiter).connect(masterMeter);masterMeter.connect(ac.destination);
- if(ac.createMediaStreamDestination){recordDest=ac.createMediaStreamDestination();masterMeter.connect(recordDest)}
  reverb=ac.createConvolver();let frames=Math.floor(ac.sampleRate*3),buffer=ac.createBuffer(2,frames,ac.sampleRate);
  for(let c=0;c<2;c++){let data=buffer.getChannelData(c);for(let i=0;i<frames;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/frames,3.3)*.6;}
  reverb.buffer=buffer;let verbReturn=ac.createGain();verbReturn.gain.value=.62;reverb.connect(verbReturn).connect(masterGain);
@@ -151,21 +151,85 @@ function drawMeters(){if(ac?.state==='running'){
  if(!master.stereo&&ac.createChannelSplitter){let splitter=ac.createChannelSplitter(2),l=ac.createAnalyser(),r=ac.createAnalyser();l.fftSize=r.fftSize=512;masterMeter.connect(splitter);splitter.connect(l,0);splitter.connect(r,1);master.stereo=[l,r]}
  let u=ui.master;if(master.stereo)u.meters.forEach((m,i)=>m.style.height=meterLevel(master.stereo[i])+'%');else{let a=meterLevel(masterMeter);u.meters.forEach(m=>m.style.height=a+'%')}
  }else for(let u of Object.values(ui))u.meters.forEach(m=>m.style.height='0%');
- if(recorder?.state==='recording'){let sec=Math.floor((Date.now()-recordStarted)/1000);$('record').textContent='■ STOP '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
+ if(recordState==='recording'){let sec=Math.floor((Date.now()-recordStarted)/1000);$('record').textContent='■ STOP '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
  requestAnimationFrame(drawMeters)
 }
 requestAnimationFrame(drawMeters);
-const recordingSupported=!!(window.MediaRecorder&&(window.AudioContext||window.webkitAudioContext)?.prototype?.createMediaStreamDestination);
-if(!recordingSupported){$('record').disabled=true;$('record').textContent='RECORD MIX 非対応';$('record').title='このブラウザでは音声ファイル録音を利用できません';}
-$('record').onclick=async()=>{
- if(recorder?.state==='recording'){recorder.stop();$('record').disabled=true;return}
- if(!recordingSupported)return;$('record').disabled=true;if(!await startAudio(false)){$('record').disabled=false;return}if(!window.MediaRecorder||!recordDest){$('record').disabled=true; say('このブラウザではマスター録音に対応していません。');return;}
- try{let mime=['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg;codecs=opus'].find(m=>MediaRecorder.isTypeSupported?.(m));recorder=new MediaRecorder(recordDest.stream,mime?{mimeType:mime}:undefined);let chunks=[];
- recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
- recorder.onstop=()=>{recordBlob=new Blob(chunks,{type:recorder.mimeType||chunks[0]?.type||'audio/webm'});$('record').textContent='● RECORD MIX';$('record').disabled=false;$('record').classList.remove('on');$('download').disabled=!recordBlob.size;say('録音完了。SAVE AUDIOから保存できます。')};
- recorder.onerror=()=>{say('録音に失敗しました。');$('record').disabled=false;$('record').classList.remove('on');$('record').textContent='● RECORD MIX'};
- recordBlob=null;$('download').disabled=true;recorder.start(250);$('record').disabled=false;recordStarted=Date.now();$('record').classList.add('on');say('ステレオ・マスター出力を録音中。')
- }catch{$('record').disabled=false;say('マスター録音を開始できませんでした。')}
+// Capture PCM from the actual stereo master (after the compressor), then encode MP3
+// in a worker. The existing playback graph is not changed.
+const recordingSupported=!!(window.AudioWorkletNode&&window.Worker&&(window.AudioContext||window.webkitAudioContext));
+function disconnectCapture(job){
+ if(job.node){try{masterMeter.disconnect(job.node)}catch{}try{job.node.disconnect()}catch{}try{job.node.port.close()}catch{}job.node=null;}
+}
+function cleanupRecord(job){
+ clearTimeout(job.timer);disconnectCapture(job);
+ if(job.worker){job.worker.terminate();job.worker=null;}
+}
+function resetRecordUI(){
+ recordState='idle';$('record').disabled=!recordingSupported;$('record').textContent=recordingSupported?'● RECORD MIX':'RECORD MIX 非対応';
+ $('record').classList.remove('on');$('download').disabled=!recordBlob?.size;
+}
+function failRecord(job,message){
+ if(recordJob!==job)return;cleanupRecord(job);recordJob=null;resetRecordUI();say(message);
+}
+function finishRecord(job,blob){
+ if(recordJob!==job)return;
+ if(!(blob instanceof Blob)||!blob.size||blob.type!=='audio/mpeg'){failRecord(job,'MP3録音データを作成できませんでした。');return;}
+ cleanupRecord(job);recordJob=null;
+ if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
+ recordBlob=blob;resetRecordUI();say('MP3録音完了。SAVE MP3から保存できます。');
+}
+if(!recordingSupported){resetRecordUI();$('record').title='このブラウザではステレオMP3録音を利用できません';}
+async function startRecording(){
+ if(!recordingSupported||recordState!=='idle')return;
+ const job={node:null,worker:null,timer:null};recordJob=job;recordState='starting';
+ $('record').disabled=true;$('download').disabled=true;$('record').textContent='MP3 準備中…';
+ try{
+  if(!await startAudio(false))throw Error('Audio not started');
+  if(!ac.audioWorklet)throw Error('AudioWorklet unavailable');
+  if(!captureModule)captureModule=ac.audioWorklet.addModule('mp3-capture.js?v=1').catch(e=>{captureModule=null;throw e;});
+  await captureModule;
+  if(recordJob!==job)return;
+  job.worker=new Worker('mp3-encoder-worker.js?v=1');
+  job.timer=setTimeout(()=>failRecord(job,'MP3の準備に失敗しました。再度RECORD MIXを押してください。'),12000);
+  job.worker.onerror=()=>failRecord(job,'MP3エンコーダーでエラーが発生しました。');
+  job.worker.onmessage=({data})=>{
+   if(recordJob!==job)return;
+   if(data.type==='error'){failRecord(job,'MP3録音に失敗しました。もう一度お試しください。');return;}
+   if(data.type==='complete'){finishRecord(job,data.blob);return;}
+   if(data.type!=='ready'||recordState!=='starting')return;
+   clearTimeout(job.timer);
+   try {
+    job.node=new AudioWorkletNode(ac,'studio-mp3-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'});
+    job.node.onprocessorerror=()=>failRecord(job,'音声の取り込みに失敗しました。');
+    job.node.port.onmessage=({data})=>{
+     if(recordJob!==job)return;
+     if(data.type==='pcm')job.worker.postMessage(data,[data.left.buffer,data.right.buffer]);
+     else if(data.type==='end'){disconnectCapture(job);job.worker.postMessage({type:'finish'});}
+    };
+    masterMeter.connect(job.node);job.node.connect(ac.destination);
+    recordState='recording';recordStarted=Date.now();$('record').disabled=false;$('record').textContent='■ STOP 0:00';$('record').classList.add('on');
+    say('ステレオ・マスターをMP3 '+data.bitrate+' kbpsで録音中。');
+   }catch(e){failRecord(job,'MP3録音を開始できませんでした。');}
+  };
+  job.worker.postMessage({type:'init',sampleRate:ac.sampleRate});
+ }catch(e){failRecord(job,'このブラウザではMP3録音を開始できませんでした。');}
+}
+function stopRecording(){
+ const job=recordJob;if(!job||recordState!=='recording')return;
+ recordState='stopping';$('record').disabled=true;$('record').textContent='MP3 変換中…';say('MP3ファイルを仕上げています。');
+ job.timer=setTimeout(()=>failRecord(job,'MP3録音の仕上げに失敗しました。'),30000);
+ try{job.node.port.postMessage({type:'stop'});}catch(e){failRecord(job,'MP3録音を停止できませんでした。');}
+}
+$('record').onclick=()=>{if(recordState==='recording')stopRecording();else if(recordState==='idle')startRecording();};
+$('download').onclick=()=>{
+ if(!recordBlob?.size||recordState!=='idle')return;
+ if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(recordBlob);
+ let a=create('a');a.href=objectUrl;a.download='biasRecords_AudioToys_'+new Date().toISOString().replace(/[:.]/g,'-')+'.mp3';document.body.append(a);a.click();a.remove();
+ say('MP3ファイルのダウンロードを開始しました。');
 };
-$('download').onclick=()=>{if(!recordBlob)return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(recordBlob);let ext=recordBlob.type.includes('mp4')?'m4a':recordBlob.type.includes('ogg')?'ogg':'webm';let a=create('a');a.href=objectUrl;a.download='biasRecords_AudioToys_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;document.body.append(a);a.click();a.remove();say('録音ファイルのダウンロードを開始しました。')};
-window.addEventListener('pagehide',()=>{Object.keys(frames).forEach(id=>command(id,{type:'stop'}));if(recorder?.state==='recording')recorder.stop();if(ac)ac.suspend()});
+window.addEventListener('pagehide',()=>{
+ Object.keys(frames).forEach(id=>command(id,{type:'stop'}));
+ if(recordJob){cleanupRecord(recordJob);recordJob=null;resetRecordUI();}
+ if(ac)ac.suspend();
+});
