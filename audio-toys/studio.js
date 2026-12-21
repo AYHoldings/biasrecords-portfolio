@@ -1,0 +1,132 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const TOYS=[
+ {id:'ambient',name:'Ambient',color:'#78e2cb',icon:'◉'},
+ {id:'gravity',name:'Gravity',color:'#ffd08c',icon:'↓'},
+ {id:'echo',name:'Echo',color:'#d9abff',icon:'≋'},
+ {id:'orbit',name:'Orbit',color:'#9abaff',icon:'◎'},
+ {id:'rain',name:'Rain',color:'#8ad5ff',icon:'⋱'}
+];
+const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+let tempo=90,selected='ambient',ac=null,masterGain=null,limiter=null,masterMeter=null,recordDest=null,reverb=null,delay=null,feedback=null,recorder=null,recordBlob=null,objectUrl=null,recordStarted=0,audioState='idle';
+let tracks={},frames={},remotes=new Map(),ui={},master={level:72,mute:false};
+const params=new URLSearchParams(location.search),random=()=>window.crypto?.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now();
+let session=params.get('session')||random();params.set('session',session);history.replaceState(null,'','studio.html?'+params.toString());
+let bus=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('biasrecords-studio:'+session):null;
+let noticeTimer;
+function say(text){$('notice').textContent=text;clearTimeout(noticeTimer)}
+function settings(t){return {level:78,pan:0,low:0,mid:0,high:0,reverb:12,delay:5,mute:false,solo:false}}
+for(const toy of TOYS)tracks[toy.id]={...settings(toy),toy};
+function engine(id){try{return frames[id]?.contentWindow?.ToyEngine||null}catch{return null}}
+function command(id,c,remote='mixer'){let e=engine(id);if(e)e.command(c,remote)}
+function context(){
+ if(ac)return ac;
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('Web Audio unavailable');
+ ac=new AC();masterGain=ac.createGain();limiter=ac.createDynamicsCompressor();limiter.threshold.value=-15;limiter.knee.value=16;limiter.ratio.value=5;limiter.attack.value=.005;limiter.release.value=.22;masterMeter=ac.createAnalyser();masterMeter.fftSize=512;
+ masterGain.connect(limiter).connect(masterMeter);masterMeter.connect(ac.destination);
+ if(ac.createMediaStreamDestination){recordDest=ac.createMediaStreamDestination();masterMeter.connect(recordDest)}
+ reverb=ac.createConvolver();let frames=Math.floor(ac.sampleRate*3),buffer=ac.createBuffer(2,frames,ac.sampleRate);
+ for(let c=0;c<2;c++){let data=buffer.getChannelData(c);for(let i=0;i<frames;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/frames,3.3)*.6;}
+ reverb.buffer=buffer;let verbReturn=ac.createGain();verbReturn.gain.value=.62;reverb.connect(verbReturn).connect(masterGain);
+ delay=ac.createDelay(2);feedback=ac.createGain();feedback.gain.value=.31;let delayReturn=ac.createGain();delayReturn.gain.value=.4;delay.connect(feedback).connect(delay);delay.connect(delayReturn).connect(masterGain);
+ for(let toy of TOYS){
+  let t=tracks[toy.id];let input=ac.createGain(),low=ac.createBiquadFilter(),mid=ac.createBiquadFilter(),high=ac.createBiquadFilter(),pan=ac.createStereoPanner?ac.createStereoPanner():ac.createGain(),gain=ac.createGain(),meter=ac.createAnalyser(),rSend=ac.createGain(),dSend=ac.createGain();
+  low.type='lowshelf';low.frequency.value=180;mid.type='peaking';mid.frequency.value=1000;mid.Q.value=.8;high.type='highshelf';high.frequency.value=4500;meter.fftSize=512;
+  input.connect(low).connect(mid).connect(high).connect(pan).connect(gain).connect(meter);meter.connect(masterGain);gain.connect(rSend).connect(reverb);gain.connect(dSend).connect(delay);
+  t.nodes={input,low,mid,high,pan,gain,meter,rSend,dSend};
+ }
+ ac.onstatechange=()=>{updateAudioUI();broadcast()};
+ applyAll();return ac;
+}
+function updateAudioUI(){const playing=ac?.state==='running';$('audioStart').textContent=playing?'◉ AUDIO LIVE':'◉ START AUDIO';$('audioStart').classList.toggle('live',playing);$('audioStart').classList.toggle('primary',!playing);$('statusDot').classList.toggle('on',playing);$('statusText').textContent=playing?'AUDIO LIVE':'AUDIO OFFLINE';}
+async function startAudio(report=true){
+ try{context();if(ac.state!=='running')await ac.resume();if(ac.state!=='running')throw Error('suspended');audioState='running';updateAudioUI();broadcast();if(report)say('音声出力を開始。チャンネルを選んで演奏できます。');return true}catch(e){updateAudioUI();if(report)say('音声を開始できませんでした。START AUDIOを再度押してください。');return false;}
+}
+function input(id){context();return tracks[id].nodes.input}
+function applyAll(){
+ let solo=Object.values(tracks).some(t=>t.solo);
+ if(ac){masterGain.gain.setTargetAtTime(master.mute?0:Math.pow(master.level/100,1.35),ac.currentTime,.03);delay.delayTime.setTargetAtTime(clamp(60/tempo*.75,.1,1.8),ac.currentTime,.06)}
+ for(let t of Object.values(tracks)){const n=t.nodes;if(n&&ac){let now=ac.currentTime;n.gain.gain.setTargetAtTime(t.mute||(solo&&!t.solo)?0:Math.pow(t.level/100,1.35),now,.03);if(n.pan.pan)n.pan.pan.setTargetAtTime(t.pan/100,now,.04);n.low.gain.setTargetAtTime(t.low,now,.04);n.mid.gain.setTargetAtTime(t.mid,now,.04);n.high.gain.setTargetAtTime(t.high,now,.04);n.rSend.gain.setTargetAtTime(t.reverb/100*.9,now,.04);n.dSend.gain.setTargetAtTime(t.delay/100*.8,now,.04)}let u=ui[t.toy.id];if(u){u.mute.classList.toggle('muted',t.mute);u.solo.classList.toggle('soloed',t.solo);u.mute.setAttribute('aria-pressed',String(t.mute));u.solo.setAttribute('aria-pressed',String(t.solo));u.el.classList.toggle('suppressed',t.mute||solo&&!t.solo)}}
+ if(ui.master)ui.master.mute.classList.toggle('muted',master.mute)
+}
+function setTempo(value,source=null){
+ let n=Number(value);if(!Number.isFinite(n))return;tempo=Math.round(clamp(n,40,160));$('bpm').value=tempo;applyAll();
+ for(let toy of ['ambient','orbit'])if(toy!==source)engine(toy)?.setTempo(tempo);
+ broadcast();
+}
+window.AudioToysStudio={context,input,startAudio,isRunning:()=>ac?.state==='running',setTempo};
+function create(tag,cls,text){let el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
+function btn(text,fn,cls='btn'){let b=create('button',cls,text);b.type='button';b.onclick=fn;return b}
+function range(min,max,value,label){let i=create('input');i.type='range';i.min=min;i.max=max;i.value=value;i.setAttribute('aria-label',label);return i}
+function remoteURL(id){return 'index.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'#'+id}
+function strip(toy,idx){
+ const main=toy.id==='master',t=main?master:tracks[toy.id],el=create('section','strip'+(main?' master-strip':''));el.style.setProperty('--ch',toy.color);el.setAttribute('aria-label',toy.name+' channel');
+ let u={el,slider:{},values:{}};ui[toy.id]=u;let head=create('div','strip-head');head.append(create('span','strip-icon',toy.icon));let name=create(main?'span':'button','strip-name',toy.name);if(!main)name.onclick=()=>selectToy(toy.id);head.append(name,create('span','strip-num',main?'L/R':String(idx+1).padStart(2,'0')));el.append(head);
+ let area=create('div','level-area'),meters=create('div','meters');u.meters=[];for(let j=0;j<2;j++){let track=create('div','meter-track'),meter=create('div','meter');u.meters.push(meter);track.append(meter);meters.append(track)}
+ let fader=range(0,100,t.level,toy.name+' volume');fader.className='fader';u.slider.level=fader;let scale=create('div','scale');for(let v of ['+0','−12','−24','−∞'])scale.append(create('span','',v));area.append(meters,fader,scale);el.append(area);
+ let read=create('div','level-read'),out=create('output','',String(t.level));u.values.level=out;read.append(create('span','','LEVEL'),out);el.append(read);
+ fader.oninput=()=>{t.level=Number(fader.value);out.textContent=t.level;applyAll()};
+ let sw=create('div','switches');u.mute=btn('MUTE',()=>{t.mute=!t.mute;applyAll()},'');sw.append(u.mute);if(!main){u.solo=btn('SOLO',()=>{t.solo=!t.solo;applyAll()},'');sw.append(u.solo)}el.append(sw);
+ if(main){let sum=create('div','master-summary');sum.innerHTML='STEREO OUT<br>Master limiter<br>Recording bus';el.append(sum)}
+ else {
+  let control=create('div','strip-controls');
+  for(const [key,label,min,max] of [['pan','PAN',-100,100],['low','LOW',-12,12],['mid','MID',-12,12],['high','HIGH',-12,12],['reverb','REV',0,100],['delay','DLY',0,100]]){
+   let row=create('div','strip-control'),lab=create('label','',label),i=range(min,max,t[key],toy.name+' '+label),o=create('output','',format(key,t[key]));u.slider[key]=i;u.values[key]=o;i.id='ch-'+toy.id+'-'+key;lab.htmlFor=i.id;
+   i.oninput=()=>{t[key]=Number(i.value);o.textContent=format(key,t[key]);applyAll()};row.append(lab,i,o);control.append(row)
+  }
+  el.append(control);let remote= create('a','btn remote-open','REMOTE TAB');remote.href=remoteURL(toy.id);remote.target='_blank';remote.rel='noopener';el.append(remote)
+ }return el;
+}
+function format(key,v){if(key==='pan')return v===0?'C':v<0?'L'+(-v):'R'+v;if(['low','mid','high'].includes(key))return v>0?'+'+v:String(v);return String(v)}
+function renderStripValues(){for(let toy of [...TOYS,{id:'master'}]){let t=toy.id==='master'?master:tracks[toy.id],u=ui[toy.id];for(const [k,v] of Object.entries(u.slider)){v.value=t[k];u.values[k].textContent=format(k,t[k])}}applyAll()}
+for(let [i,toy] of TOYS.entries())$('channels').append(strip(toy,i));
+$('channels').append(strip({id:'master',name:'Master',color:'#9ae9ac',icon:'▥'},5));
+for(let toy of TOYS){let f=create('iframe');f.src='index.html?embedded=1&toy='+toy.id+'#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);broadcast()};frames[toy.id]=f;$('frames').append(f);let b=btn(toy.name,()=>selectToy(toy.id),'');b.dataset.toy=toy.id;b.style.setProperty('--ch',toy.color);$('editorNav').append(b)}
+function selectToy(id){if(!frames[id])return;selected=id;for(let toy of TOYS){let on=id===toy.id;frames[toy.id].classList.toggle('on',on);frames[toy.id].setAttribute('aria-hidden',String(!on));frames[toy.id].tabIndex=on?0:-1;ui[toy.id].el.classList.toggle('selected',on);$('editorNav').querySelector('[data-toy="'+toy.id+'"]').classList.toggle('on',on)}$('editorName').textContent=TOYS.find(t=>t.id===id).name;$('popout').href=remoteURL(id)}
+selectToy('ambient');
+$('audioStart').onclick=()=>startAudio(true);
+$('bpm').onchange=()=>setTempo($('bpm').value);
+$('play').onclick=async()=>{if(!await startAudio(false))return;command('gravity',{type:'drop5'});command('echo',{type:'echoDemo',value:true});command('orbit',{type:'orbit',value:true});command('rain',{type:'rain',value:true});say('Gravity / Echo Demo / Orbit / Rain を開始。Ambientはタッチで演奏。')};
+$('stop').onclick=()=>{for(const toy of TOYS)command(toy.id,{type:'stop'});say('すべての楽器を停止しました（残響は自然に減衰します）。');broadcast()};
+$('sync').onclick=()=>{command('ambient',{type:'sync'});command('orbit',{type:'sync'});say('AmbientループとOrbitの位相をリセット。');broadcast()};
+function snapshot(){let toys={};for(let t of TOYS){let e=engine(t.id);if(e)toys[t.id]=e.getState()}return{kind:'state',audio:ac?.state==='running',tempo,toys}}
+function broadcast(){if(bus)try{bus.postMessage(snapshot())}catch{}}
+if(bus){
+ bus.onmessage=e=>{
+  let a=e.data;if(a?.kind!=='command'||!tracks[a.toy]||typeof a.remote!=='string'||!a.command)return;let c=a.command,was=remotes.has(a.remote);remotes.set(a.remote,{time:Date.now(),toy:a.toy});
+  if(c.type==='gone'){command(a.toy,{type:'gone'},a.remote);remotes.delete(a.remote);broadcast();return}
+  if(c.type==='hello'){if(!was)broadcast();return}
+  if(c.type==='selectMic'){selectToy('echo');say('マイクはミキサー本体のEcho画面でSTART MICを押してください。');broadcast();return}
+  if(c.type==='setting'&&c.key==='bpm'&&(a.toy==='ambient'||a.toy==='orbit')){setTempo(c.value);return}
+  if(c.type!=='setting'&&c.type!=='planet'&&c.type!=='tilt'&&c.type!=='clear'&&c.type!=='up'&&c.type!=='move'&&ac?.state!=='running'){say('リモートで演奏するにはミキサーのSTART AUDIOを押してください。');broadcast();return}
+  command(a.toy,c,a.remote);if(c.type!=='move'&&c.type!=='tilt')broadcast();
+ };
+ setInterval(()=>{let now=Date.now();for(let [key,r] of remotes){if(now-r.time>12000){command(r.toy,{type:'gone'},key);remotes.delete(key)}}$('remoteCount').textContent=remotes.size+' REMOTE'+(remotes.size===1?'':'S');broadcast()},500);
+}else say('このブラウザではタブ間通信が利用できません。ミキサー内の楽器は使用できます。');
+function pack(){let strips={};for(let t of TOYS){let o=tracks[t.id];strips[t.id]={level:o.level,pan:o.pan,low:o.low,mid:o.mid,high:o.high,reverb:o.reverb,delay:o.delay,mute:o.mute,solo:o.solo}}return{v:1,tempo,master:{level:master.level,mute:master.mute},strips,toys:snapshot().toys}}
+function presetKey(){return 'biasrecords-audio-toys-studio:preset:'+$('slot').value}
+$('save').onclick=()=>{try{localStorage.setItem(presetKey(),JSON.stringify(pack()));say('プリセット '+$('slot').value+' をこのブラウザに保存しました。')}catch{say('このブラウザではプリセットを保存できません。')}};
+$('load').onclick=()=>{try{let s=localStorage.getItem(presetKey());if(!s){say('プリセット '+$('slot').value+' は未保存です。');return}let p=JSON.parse(s);if(p.v!==1)throw Error();for(let t of TOYS){let o=tracks[t.id],x=p.strips[t.id];if(!x)continue;for(let key of ['level','pan','low','mid','high','reverb','delay']){let bounds=key==='pan'?[-100,100]:['low','mid','high'].includes(key)?[-12,12]:[0,100];if(Number.isFinite(x[key]))o[key]=clamp(x[key],...bounds)}o.mute=!!x.mute;o.solo=!!x.solo;engine(t.id)?.applyPreset(p.toys[t.id])}master.level=clamp(Number(p.master.level)||0,0,100);master.mute=!!p.master.mute;setTempo(p.tempo);renderStripValues();say('プリセット '+$('slot').value+' を読み込みました。');broadcast()}catch{say('プリセットを読み込めませんでした。')}};
+function meterLevel(analyser){if(!analyser)return 0;let buf=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(buf);let sum=0;for(let n of buf)sum+=n*n;let rms=Math.sqrt(sum/buf.length),db=20*Math.log10(Math.max(.000001,rms));return clamp((db+60)/60*100,0,100)}
+// Stereo meter each track from independent split channels; output meter fallback mono if unsupported.
+function drawMeters(){if(ac?.state==='running'){
+ for(let toy of TOYS){let t=tracks[toy.id],n=t.nodes;if(!n.stereo&&ac.createChannelSplitter){let splitter=ac.createChannelSplitter(2),l=ac.createAnalyser(),r=ac.createAnalyser();l.fftSize=r.fftSize=512;n.gain.connect(splitter);splitter.connect(l,0);splitter.connect(r,1);n.stereo=[l,r]}let u=ui[toy.id];if(n.stereo)u.meters.forEach((m,i)=>m.style.height=meterLevel(n.stereo[i])+'%');else{let a=meterLevel(n.meter);u.meters.forEach(m=>m.style.height=a+'%')}}
+ if(!master.stereo&&ac.createChannelSplitter){let splitter=ac.createChannelSplitter(2),l=ac.createAnalyser(),r=ac.createAnalyser();l.fftSize=r.fftSize=512;masterMeter.connect(splitter);splitter.connect(l,0);splitter.connect(r,1);master.stereo=[l,r]}
+ let u=ui.master;if(master.stereo)u.meters.forEach((m,i)=>m.style.height=meterLevel(master.stereo[i])+'%');else{let a=meterLevel(masterMeter);u.meters.forEach(m=>m.style.height=a+'%')}
+ }else for(let u of Object.values(ui))u.meters.forEach(m=>m.style.height='0%');
+ if(recorder?.state==='recording'){let sec=Math.floor((Date.now()-recordStarted)/1000);$('record').textContent='■ STOP '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
+ requestAnimationFrame(drawMeters)
+}
+requestAnimationFrame(drawMeters);
+$('record').onclick=async()=>{
+ if(recorder?.state==='recording'){recorder.stop();$('record').disabled=true;return}
+ if(!await startAudio(false))return;if(!window.MediaRecorder||!recordDest){say('このブラウザではマスター録音に対応していません。');return;}
+ try{let mime=['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg;codecs=opus'].find(m=>MediaRecorder.isTypeSupported?.(m));recorder=new MediaRecorder(recordDest.stream,mime?{mimeType:mime}:undefined);let chunks=[];
+ recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+ recorder.onstop=()=>{recordBlob=new Blob(chunks,{type:recorder.mimeType||chunks[0]?.type||'audio/webm'});$('record').textContent='● RECORD MIX';$('record').disabled=false;$('record').classList.remove('on');$('download').disabled=!recordBlob.size;say('録音完了。SAVE AUDIOから保存できます。')};
+ recorder.onerror=()=>{say('録音に失敗しました。');$('record').disabled=false;$('record').classList.remove('on');$('record').textContent='● RECORD MIX'};
+ recordBlob=null;$('download').disabled=true;recorder.start(250);recordStarted=Date.now();$('record').classList.add('on');say('ステレオ・マスター出力を録音中。')
+ }catch{say('マスター録音を開始できませんでした。')}
+};
+$('download').onclick=()=>{if(!recordBlob)return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(recordBlob);let ext=recordBlob.type.includes('mp4')?'m4a':recordBlob.type.includes('ogg')?'ogg':'webm';let a=create('a');a.href=objectUrl;a.download='biasRecords_AudioToys_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;a.click();say('録音ファイルを保存できます。')};
+window.addEventListener('pagehide',()=>{Object.keys(frames).forEach(id=>command(id,{type:'stop'}));if(recorder?.state==='recording')recorder.stop();if(ac)ac.suspend()});

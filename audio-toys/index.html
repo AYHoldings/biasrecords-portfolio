@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1014"><meta name="description" content="Five interactive sound toys by biasRecords. Touch, drop, speak, orbit and make it rain.">
+<title>Audio Toys — biasRecords</title>
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div class="app">
+<header><a class="brand" href="#ambient" aria-label="biasRecords Audio Toys"><span class="logo">bias<span>Records</span><i></i></span><span class="brand-divider"></span><span class="edition">AUDIO TOYS</span></a><div class="master"><button id="sound" class="sound-button" aria-label="音声を開始">◉ <span id="soundText">SOUND ON</span></button><label class="volume" title="Master volume"><span>VOL</span><input id="volume" type="range" min="0" max="100" value="55" aria-label="音量"></label></div></header>
+<main>
+<div class="toy-toolbar"><nav id="nav" class="nav" aria-label="Select a toy"></nav><a id="studioLink" class="studio-link" href="studio.html" target="_blank" rel="noopener"><span>▥</span><strong>STUDIO</strong><small>5-channel mixer</small></a></div><div id="remoteBanner" class="remote-banner" hidden></div>
+<section class="instrument">
+<div class="instrument-head"><div><div id="series" class="series">TOUCH SYNTHESIZER</div><h1 id="name">Ambient</h1><p id="description"></p></div><div class="status"><i id="statusDot"></i><span id="status">READY</span></div></div>
+<div class="stage" id="stage"><canvas id="canvas" aria-label="Interactive sound playground"></canvas><div class="stage-top"><span id="stageLabel"></span><span id="stageInfo"></span></div><div id="hint" class="hint"></div><div class="stage-bottom"><span id="stageFoot"></span><button id="clear" class="ghost">RESET</button></div></div>
+<div id="controls" class="controls"></div>
+<p id="message" role="status" aria-live="polite"></p>
+</section>
+</main>
+<footer><span>© biasRecords</span><span>Sound made in your browser. Headphones recommended.</span><button id="help" class="ghost">HOW TO PLAY</button></footer>
+</div>
+<dialog id="dialog"><div class="dialog-title"><h2>How to play</h2><button id="close" class="ghost">CLOSE</button></div><div id="instructions"></div></dialog>
+<script src="app.js" defer></script></body></html>
