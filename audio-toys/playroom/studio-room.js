@@ -12,7 +12,10 @@ let tempo=90,selected='ambient',ac=null,masterGain=null,limiter=null,masterMeter
 let tracks={},frames={},remotes=new Map(),ui={},master={level:72,mute:false};
 const params=new URLSearchParams(location.search),random=()=>window.crypto?.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now();
 let session=params.get('session')||random();params.set('session',session);history.replaceState(null,'',location.pathname+'?'+params.toString()+(location.hash||'#ambient'));
-let bus=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('biasrecords-studio:'+session):null;
+// Mobile browsers may freeze the background studio tab; use the persistent in-page instruments instead.
+const handheld=!!navigator.userAgentData?.mobile||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let bus=!handheld&&typeof BroadcastChannel!=='undefined'?new BroadcastChannel('biasrecords-studio:'+session):null;
+$('remoteCount').hidden=!bus;
 let noticeTimer;
 function say(text){$('notice').textContent=text;const status=$('workspaceStatus');if(status)status.textContent=text;clearTimeout(noticeTimer)}
 function settings(t){return {level:78,pan:0,low:0,mid:0,high:0,reverb:12,delay:5,mute:false,solo:false}}
@@ -58,7 +61,7 @@ window.AudioToysStudio={context,input,startAudio,isRunning:()=>ac?.state==='runn
 function create(tag,cls,text){let el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
 function btn(text,fn,cls='btn'){let b=create('button',cls,text);b.type='button';b.onclick=fn;return b}
 function range(min,max,value,label){let i=create('input');i.type='range';i.min=min;i.max=max;i.value=value;i.setAttribute('aria-label',label);return i}
-function remoteURL(id){return 'instrument.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'&v=20261221-audit3#'+id}
+function remoteURL(id){return 'instrument.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'&v=20261221-sametab1#'+id}
 function strip(toy,idx){
  const main=toy.id==='master',t=main?master:tracks[toy.id],el=create('section','strip'+(main?' master-strip':''));el.style.setProperty('--ch',toy.color);el.setAttribute('aria-label',toy.name+' channel');
  let u={el,slider:{},values:{}};ui[toy.id]=u;let head=create('div','strip-head');head.append(create('span','strip-icon',toy.icon));let name=create(main?'span':'button','strip-name',toy.name);if(!main)name.onclick=()=>selectToy(toy.id);head.append(name,create('span','strip-num',main?'L/R':String(idx+1).padStart(2,'0')));el.append(head);
@@ -78,7 +81,7 @@ function strip(toy,idx){
    let row=create('div','strip-control'),lab=create('label','',label),i=range(min,max,t[key],toy.name+' '+label),o=create('output','',format(key,t[key]));u.slider[key]=i;u.values[key]=o;i.id='ch-'+toy.id+'-'+key;lab.htmlFor=i.id;if(key==='pan'&&!(window.AudioContext||window.webkitAudioContext)?.prototype?.createStereoPanner){i.disabled=true;i.title='このブラウザではステレオパン非対応';}
    i.oninput=()=>{t[key]=Number(i.value);o.textContent=format(key,t[key]);applyAll()};row.append(lab,i,o);control.append(row)
   }
-  el.append(control);if(bus){let remote= create('a','btn remote-open','REMOTE TAB');remote.href=remoteURL(toy.id);remote.target='_blank';remote.rel='noopener';el.append(remote)}
+  el.append(control);let open=btn('楽器を開く',()=>{selectToy(toy.id);window.scrollTo(0,0)},'btn remote-open');open.setAttribute('aria-label',toy.name+' 楽器を開く');el.append(open);
  }return el;
 }
 function format(key,v){if(key==='pan')return v===0?'C':v<0?'L'+(-v):'R'+v;if(['low','mid','high'].includes(key))return v>0?'+'+v:String(v);return String(v)}
@@ -86,7 +89,7 @@ function renderStripValues(){for(let toy of [...TOYS,{id:'master'}]){let t=toy.i
 for(let [i,toy] of TOYS.entries())$('channels').append(strip(toy,i));
 $('channels').append(strip({id:'master',name:'Master',color:'#9ae9ac',icon:'▥'},5));
 for(let toy of TOYS){
- let f=create('iframe');f.src='instrument.html?embedded=1&toy='+toy.id+'&v=20261221-audit3#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);updatePlaybackUI();broadcast()};frames[toy.id]=f;$('frames').append(f);
+ let f=create('iframe');f.src='instrument.html?embedded=1&toy='+toy.id+'&v=20261221-sametab1#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);updatePlaybackUI();broadcast()};frames[toy.id]=f;$('frames').append(f);
  addNav(toy);
 }
 addNav({id:'mixer',name:'Mixer',color:'#9ae9ac',icon:'▥'});
@@ -96,7 +99,7 @@ function selectToy(id,route=true){
  $('mixerView').hidden=!isMix;$('instrumentView').classList.toggle('active',!isMix);$('instrumentView').inert=isMix;$('instrumentView').setAttribute('aria-hidden',String(isMix));
  for(let toy of TOYS){let on=id===toy.id;frames[toy.id].classList.toggle('on',on);frames[toy.id].setAttribute('aria-hidden',String(!on));frames[toy.id].tabIndex=on?0:-1;ui[toy.id].el.classList.toggle('selected',on)}
  for(let b of $('editorNav').children){let on=b.dataset.toy===id;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')}
- if(!isMix){if(!bus)$('popout').style.display='none';let toy=TOYS.find(t=>t.id===id);$('instrumentView').style.setProperty('--current',toy.color);$('editorName').textContent=toy.name;$('popout').href=remoteURL(id)}
+ if(!isMix){let toy=TOYS.find(t=>t.id===id);$('instrumentView').style.setProperty('--current',toy.color);$('editorName').textContent=toy.name;let pop=$('popout');if(bus){pop.textContent='別タブ操作';pop.title='ミキサーのタブが開いた状態で利用';pop.href=remoteURL(id);pop.target='_blank';pop.onclick=null}else{pop.textContent='MIXER';pop.title='同じ画面のミキサーへ戻る';pop.href='#mixer';pop.removeAttribute('target');pop.onclick=e=>{e.preventDefault();selectToy('mixer');window.scrollTo(0,0)}}}
  if(route&&location.hash!=='#'+id)history.pushState(null,'','#'+id);
  updatePlaybackUI();
 }
@@ -136,7 +139,7 @@ if(bus){
  };
  window.addEventListener('pageshow',broadcast);document.addEventListener('visibilitychange',()=>{if(!document.hidden)broadcast();});
  setInterval(()=>{let now=Date.now();for(let [key,r] of remotes){if(now-r.time>12000){command(r.toy,{type:'gone'},key);remotes.delete(key)}}$('remoteCount').textContent=remotes.size+' REMOTE'+(remotes.size===1?'':'S');broadcast()},500);
-}else say('このブラウザではタブ間通信が利用できません。ミキサー内の楽器は使用できます。');
+}
 function pack(){let strips={};for(let t of TOYS){let o=tracks[t.id];strips[t.id]={level:o.level,pan:o.pan,low:o.low,mid:o.mid,high:o.high,reverb:o.reverb,delay:o.delay,mute:o.mute,solo:o.solo}}return{v:1,tempo,master:{level:master.level,mute:master.mute},strips,toys:Object.fromEntries(TOYS.map(t=>{let q=engine(t.id)?.getState();return [t.id,q?{settings:q.settings,planets:q.planets}:null]}))}}
 function presetKey(){return 'biasrecords-audio-toys-studio:preset:'+$('slot').value}
 $('save').onclick=()=>{try{localStorage.setItem(presetKey(),JSON.stringify(pack()));say('プリセット '+$('slot').value+' に音色・ミックス設定を保存。ループ／録音ファイルは含みません。')}catch{say('このブラウザではプリセットを保存できません。')}};
