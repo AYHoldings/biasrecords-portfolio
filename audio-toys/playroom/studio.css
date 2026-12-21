@@ -20,3 +20,6 @@ body{background:radial-gradient(ellipse at 12% 0%,#f2eaf2 0,transparent 43%),rad
 
 /* Keep the playful accents quiet and preserve the instrument feel. */
 .workspace-nav button{box-shadow:0 2px 0 #eae6ee}.workspace-nav button.active{background:color-mix(in srgb,var(--ch) 19%,white);box-shadow:0 2px 0 color-mix(in srgb,var(--ch) 45%,white)}.workspace-nav button .nav-icon,.strip-icon{background:color-mix(in srgb,var(--ch) 76%,white);box-shadow:none}.btn{box-shadow:none}.editor{box-shadow:0 3px 10px #51455e09}.strip{box-shadow:0 2px 0 #eeeaf2}.strip-name{font-weight:700}.workspace-nav button:hover{transform:none}.workspace-nav button[data-toy=mixer]{background:#eff7f2}.btn.stop{background:#f9f1f4;border-color:#ead5df}.wordmark i{background:#83c9b0;box-shadow:none}
+
+/* A fixed meter color scale keeps low-level signals green instead of stretching red to every level. */
+.meter{background-size:100% 110px;background-position:bottom;background-repeat:no-repeat}
