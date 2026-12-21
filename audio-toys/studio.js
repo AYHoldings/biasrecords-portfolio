@@ -11,7 +11,7 @@ const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 let tempo=90,selected='ambient',ac=null,masterGain=null,limiter=null,masterMeter=null,recordDest=null,reverb=null,delay=null,feedback=null,recorder=null,recordBlob=null,objectUrl=null,recordStarted=0,audioState='idle';
 let tracks={},frames={},remotes=new Map(),ui={},master={level:72,mute:false};
 const params=new URLSearchParams(location.search),random=()=>window.crypto?.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now();
-let session=params.get('session')||random();params.set('session',session);history.replaceState(null,'','studio.html?'+params.toString());
+let session=params.get('session')||random();params.set('session',session);history.replaceState(null,'',location.pathname+'?'+params.toString()+(location.hash||'#ambient'));
 let bus=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('biasrecords-studio:'+session):null;
 let noticeTimer;
 function say(text){$('notice').textContent=text;clearTimeout(noticeTimer)}
@@ -58,10 +58,14 @@ window.AudioToysStudio={context,input,startAudio,isRunning:()=>ac?.state==='runn
 function create(tag,cls,text){let el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
 function btn(text,fn,cls='btn'){let b=create('button',cls,text);b.type='button';b.onclick=fn;return b}
 function range(min,max,value,label){let i=create('input');i.type='range';i.min=min;i.max=max;i.value=value;i.setAttribute('aria-label',label);return i}
-function remoteURL(id){return 'index.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'#'+id}
+function remoteURL(id){return 'toy.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'#'+id}
 function strip(toy,idx){
  const main=toy.id==='master',t=main?master:tracks[toy.id],el=create('section','strip'+(main?' master-strip':''));el.style.setProperty('--ch',toy.color);el.setAttribute('aria-label',toy.name+' channel');
  let u={el,slider:{},values:{}};ui[toy.id]=u;let head=create('div','strip-head');head.append(create('span','strip-icon',toy.icon));let name=create(main?'span':'button','strip-name',toy.name);if(!main)name.onclick=()=>selectToy(toy.id);head.append(name,create('span','strip-num',main?'L/R':String(idx+1).padStart(2,'0')));el.append(head);
+ if(!main){
+  u.state=create('span','track-state','LOADING');el.append(u.state);
+  let transport=create('div','channel-transport');u.play=btn('▶ PLAY',()=>playChannel(toy.id),'');u.play.setAttribute('aria-label',toy.name+' Play');u.stop=btn('■ STOP',()=>stopChannel(toy.id),'');u.stop.setAttribute('aria-label',toy.name+' Stop');transport.append(u.play,u.stop);el.append(transport);
+ }
  let area=create('div','level-area'),meters=create('div','meters');u.meters=[];for(let j=0;j<2;j++){let track=create('div','meter-track'),meter=create('div','meter');u.meters.push(meter);track.append(meter);meters.append(track)}
  let fader=range(0,100,t.level,toy.name+' volume');fader.className='fader';u.slider.level=fader;let scale=create('div','scale');for(let v of ['+0','−12','−24','−∞'])scale.append(create('span','',v));area.append(meters,fader,scale);el.append(area);
  let read=create('div','level-read'),out=create('output','',String(t.level));u.values.level=out;read.append(create('span','','LEVEL'),out);el.append(read);
@@ -81,14 +85,43 @@ function format(key,v){if(key==='pan')return v===0?'C':v<0?'L'+(-v):'R'+v;if(['l
 function renderStripValues(){for(let toy of [...TOYS,{id:'master'}]){let t=toy.id==='master'?master:tracks[toy.id],u=ui[toy.id];for(const [k,v] of Object.entries(u.slider)){v.value=t[k];u.values[k].textContent=format(k,t[k])}}applyAll()}
 for(let [i,toy] of TOYS.entries())$('channels').append(strip(toy,i));
 $('channels').append(strip({id:'master',name:'Master',color:'#9ae9ac',icon:'▥'},5));
-for(let toy of TOYS){let f=create('iframe');f.src='index.html?embedded=1&toy='+toy.id+'#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);broadcast()};frames[toy.id]=f;$('frames').append(f);let b=btn(toy.name,()=>selectToy(toy.id),'');b.dataset.toy=toy.id;b.style.setProperty('--ch',toy.color);$('editorNav').append(b)}
-function selectToy(id){if(!frames[id])return;selected=id;for(let toy of TOYS){let on=id===toy.id;frames[toy.id].classList.toggle('on',on);frames[toy.id].setAttribute('aria-hidden',String(!on));frames[toy.id].tabIndex=on?0:-1;ui[toy.id].el.classList.toggle('selected',on);$('editorNav').querySelector('[data-toy="'+toy.id+'"]').classList.toggle('on',on)}$('editorName').textContent=TOYS.find(t=>t.id===id).name;$('popout').href=remoteURL(id)}
-selectToy('ambient');
+for(let toy of TOYS){
+ let f=create('iframe');f.src='toy.html?embedded=1&toy='+toy.id+'#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);updatePlaybackUI();broadcast()};frames[toy.id]=f;$('frames').append(f);
+ addNav(toy);
+}
+addNav({id:'mixer',name:'Mixer',color:'#9ae9ac',icon:'▥'});
+function addNav(toy){let b=btn('',()=>selectToy(toy.id),'');b.dataset.toy=toy.id;b.style.setProperty('--ch',toy.color);b.append(create('span','nav-icon',toy.icon),create('span','nav-text',toy.name));let dot=create('i','playing-dot');dot.setAttribute('aria-hidden','true');b.append(dot);$('editorNav').append(b)}
+function selectToy(id,route=true){
+ if(id!=='mixer'&&!frames[id])id='ambient';selected=id;let isMix=id==='mixer';
+ $('mixerView').hidden=!isMix;$('instrumentView').classList.toggle('active',!isMix);$('instrumentView').inert=isMix;$('instrumentView').setAttribute('aria-hidden',String(isMix));
+ for(let toy of TOYS){let on=id===toy.id;frames[toy.id].classList.toggle('on',on);frames[toy.id].setAttribute('aria-hidden',String(!on));frames[toy.id].tabIndex=on?0:-1;ui[toy.id].el.classList.toggle('selected',on)}
+ for(let b of $('editorNav').children){let on=b.dataset.toy===id;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')}
+ if(!isMix){let toy=TOYS.find(t=>t.id===id);$('instrumentView').style.setProperty('--current',toy.color);$('editorName').textContent=toy.name;$('popout').href=remoteURL(id)}
+ if(route&&location.hash!=='#'+id)history.pushState(null,'','#'+id);
+ updatePlaybackUI();
+}
+function updatePlaybackUI(){
+ let count=0;
+ for(let toy of TOYS){const st=engine(toy.id)?.getState(),live=!!st?.running,u=ui[toy.id],b=$('editorNav').querySelector('[data-toy="'+toy.id+'"]');if(live)count++;
+  if(b){b.classList.toggle('playing',live);b.setAttribute('aria-label',toy.name+(live?' (playing)':' (stopped)'))}
+  if(u.state){u.state.textContent=st?.playback||'LOADING';u.state.classList.toggle('live',live);u.play.disabled=!st;u.stop.disabled=!st;u.play.classList.toggle('playing',live)}
+ }
+ $('playingCount').textContent=count+' / 5 PLAYING';$('editorNav').querySelector('[data-toy=mixer]')?.classList.toggle('playing',count>0);
+ if(selected!=='mixer'){const st=engine(selected)?.getState();$('instrumentState').textContent=st?.playback||'LOADING';$('instrumentState').classList.toggle('live',!!st?.running);$('toyPlay').disabled=!st;$('toyStop').disabled=!st;$('toyPlay').classList.toggle('is-playing',!!st?.running)}
+}
+let initial=location.hash.slice(1);selectToy(initial==='mixer'||frames[initial]?initial:'ambient',false);
+window.addEventListener('hashchange',()=>selectToy(location.hash.slice(1),false));window.addEventListener('popstate',()=>selectToy(location.hash.slice(1),false));$('home').onclick=()=>selectToy('ambient');
+async function playChannel(id){if(!engine(id))return;if(!await startAudio(false))return;command(id,{type:'play'});updatePlaybackUI();broadcast()}
+function stopChannel(id){command(id,{type:'stop'});updatePlaybackUI();broadcast()}
 $('audioStart').onclick=()=>startAudio(true);
 $('bpm').onchange=()=>setTempo($('bpm').value);
-$('play').onclick=async()=>{if(!await startAudio(false))return;command('gravity',{type:'drop5'});command('echo',{type:'echoDemo',value:true});command('orbit',{type:'orbit',value:true});command('rain',{type:'rain',value:true});say('Gravity / Echo Demo / Orbit / Rain を開始。Ambientはタッチで演奏。')};
-$('stop').onclick=()=>{for(const toy of TOYS)command(toy.id,{type:'stop'});say('すべての楽器を停止しました（残響は自然に減衰します）。');broadcast()};
+$('toyPlay').onclick=()=>playChannel(selected);
+$('toyStop').onclick=()=>stopChannel(selected);
+$('play').onclick=async()=>{if(!await startAudio(false))return;for(let toy of TOYS)command(toy.id,{type:'play'});say('5つの楽器を再生。個別にSTOP／MUTEできます。');updatePlaybackUI();broadcast()};
+function stopAll(){for(const toy of TOYS)command(toy.id,{type:'stop'});say('すべての楽器を停止しました。録音ループは保持されます。');updatePlaybackUI();broadcast()}
+$('stop').onclick=$('quickStop').onclick=stopAll;
 $('sync').onclick=()=>{command('ambient',{type:'sync'});command('orbit',{type:'sync'});say('AmbientループとOrbitの位相をリセット。');broadcast()};
+setInterval(updatePlaybackUI,250);
 function snapshot(){let toys={};for(let t of TOYS){let e=engine(t.id);if(e)toys[t.id]=e.getState()}return{kind:'state',audio:ac?.state==='running',tempo,toys}}
 function broadcast(){if(bus)try{bus.postMessage(snapshot())}catch{}}
 if(bus){
@@ -98,7 +131,7 @@ if(bus){
   if(c.type==='hello'){if(!was)broadcast();return}
   if(c.type==='selectMic'){selectToy('echo');say('マイクはミキサー本体のEcho画面でSTART MICを押してください。');broadcast();return}
   if(c.type==='setting'&&c.key==='bpm'&&(a.toy==='ambient'||a.toy==='orbit')){setTempo(c.value);return}
-  if(c.type!=='setting'&&c.type!=='planet'&&c.type!=='tilt'&&c.type!=='clear'&&c.type!=='up'&&c.type!=='move'&&ac?.state!=='running'){say('リモートで演奏するにはミキサーのSTART AUDIOを押してください。');broadcast();return}
+  if(c.type!=='setting'&&c.type!=='planet'&&c.type!=='tilt'&&c.type!=='clear'&&c.type!=='up'&&c.type!=='move'&&c.type!=='stop'&&ac?.state!=='running'){say('リモートで演奏するにはミキサーのSTART AUDIOを押してください。');broadcast();return}
   command(a.toy,c,a.remote);if(c.type!=='move'&&c.type!=='tilt')broadcast();
  };
  setInterval(()=>{let now=Date.now();for(let [key,r] of remotes){if(now-r.time>12000){command(r.toy,{type:'gone'},key);remotes.delete(key)}}$('remoteCount').textContent=remotes.size+' REMOTE'+(remotes.size===1?'':'S');broadcast()},500);
