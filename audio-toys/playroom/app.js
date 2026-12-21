@@ -278,7 +278,7 @@ function toyFace(x,y,r,color,kind='dot',pulse=0){
  g.save();g.translate(x,y);
  const ink='#39364f',ey=Math.max(1,r*.10);
  let grad=g.createRadialGradient(-r*.38,-r*.45,r*.06,0,0,r*1.2);
- grad.addColorStop(0,'#fff9f2');grad.addColorStop(.48,color);grad.addColorStop(1,color);
+ grad.addColorStop(0,'#fff9f2');grad.addColorStop(.30,color);grad.addColorStop(1,color);
  g.beginPath();
  if(kind==='drop'){g.moveTo(0,-r*1.27);g.bezierCurveTo(r*.22,-r*.6,r,-r*.08,r,r*.26);g.bezierCurveTo(r,r*1.16,-r,r*1.16,-r,r*.26);g.bezierCurveTo(-r,-r*.08,-r*.22,-r*.6,0,-r*1.27)}
  else if(kind==='ghost'){g.moveTo(-r,r*.64);g.bezierCurveTo(-r,-r*1.15,-r*.5,-r*1.08,0,-r*1.08);g.bezierCurveTo(r*.5,-r*1.08,r,-r*1.15,r,r*.64);g.quadraticCurveTo(r*.75,r*1.12,r*.5,r*.69);g.quadraticCurveTo(r*.25,r*1.12,0,r*.69);g.quadraticCurveTo(-r*.25,r*1.12,-r*.5,r*.69);g.quadraticCurveTo(-r*.75,r*1.12,-r,r*.64)}
@@ -287,7 +287,7 @@ function toyFace(x,y,r,color,kind='dot',pulse=0){
  if(r>=7){
   let eyeY=kind==='drop'?r*.24:r*.03;
   circle(-r*.29,eyeY,ey,ink);circle(r*.29,eyeY,ey,ink);
-  circle(-r*.49,eyeY+r*.2,r*.12,'rgba(244,134,160,.65)');circle(r*.49,eyeY+r*.2,r*.12,'rgba(244,134,160,.65)');
+  circle(-r*.49,eyeY+r*.2,r*.095,'rgba(244,134,160,.36)');circle(r*.49,eyeY+r*.2,r*.095,'rgba(244,134,160,.36)');
   g.beginPath();g.moveTo(-r*.13,eyeY+r*.18);g.quadraticCurveTo(0,eyeY+r*(.34+pulse*.14),r*.13,eyeY+r*.18);g.lineWidth=Math.max(.9,r*.065);g.strokeStyle=ink;g.lineCap='round';g.stroke();
  }
  g.restore();
@@ -301,8 +301,8 @@ function drawAmbient(t){
  line(0,cy,W,cy,rgba(c,.12));line(cx,0,cx,H,rgba(c,.12));
  let steps=15;for(let i=0;i<steps;i++){let x=(i+.5)*W/steps;line(x,H-36,x,H-29,rgba(c,.28));}
  let all=[...touchPositions.values(),...Array.from(loopVoices.values()).filter(Boolean).map(v=>({x:v.x,y:v.y})),...autoVoices.map(v=>({x:v.x,y:v.y}))];
- all.forEach((p,i)=>{let x=p.x*W,y=p.y*H,b=30+6*Math.sin(t*.002+i);glow(x,y,Math.min(W,H)*.32,c,.7);for(let j=0;j<3;j++)circle(x,y,b+j*20+7*Math.sin(t*.004+i+j),null,rgba(c,.35/(j+1)),1.1);toyFace(x,y,13+3*Math.sin(t*.005+i),c,'blob',.7);line(x,y,x,H,rgba(c,.2));g.font='12px ui-monospace, monospace';g.fillStyle='#d1fcf5';g.fillText(Math.round(freq(scaleNote(p.x,45,3)))+' Hz',x+12,y-14)});
- if(!all.length){let rr=r*.7+Math.sin(t*.0012)*9;glow(cx,cy,rr*1.4,c,.25);circle(cx,cy,rr,null,rgba(c,.24));circle(cx,cy,rr*.55,null,rgba(c,.13));toyFace(cx,cy-Math.min(56,H*.18)+Math.sin(t*.002)*3,Math.min(22,H*.08),c,'blob')}
+ all.forEach((p,i)=>{let x=p.x*W,y=p.y*H,b=30+6*Math.sin(t*.002+i);glow(x,y,Math.min(W,H)*.32,c,.7);for(let j=0;j<3;j++)circle(x,y,b+j*20+7*Math.sin(t*.004+i+j),null,rgba(c,.35/(j+1)),1.1);toyFace(x,y,11+2*Math.sin(t*.005+i),c,'blob',.7);line(x,y,x,H,rgba(c,.2));g.font='12px ui-monospace, monospace';g.fillStyle='#d1fcf5';g.fillText(Math.round(freq(scaleNote(p.x,45,3)))+' Hz',x+12,y-14)});
+ if(!all.length){let rr=r*.7+Math.sin(t*.0012)*9;glow(cx,cy,rr*1.4,c,.25);circle(cx,cy,rr,null,rgba(c,.24));circle(cx,cy,rr*.55,null,rgba(c,.13));toyFace(cx,cy-Math.min(56,H*.18)+Math.sin(t*.002)*3,Math.min(19,H*.075),c,'blob')}
 }
 function drawGravity(dt){
  if(gravityAuto){gravityTimer-=dt;if(gravityTimer<=0){spawnBall(.06+Math.random()*.88,.08+Math.random()*.28);gravityTimer=Math.max(.14,(2.25-settings.gravity.rate*.021)*(.65+Math.random()*.7))}}
@@ -325,7 +325,7 @@ function drawEcho(t,dt){
  glow(W/2,cy,Math.min(W,H)*.56,c,.19+energy*.2);
  for(let i=0;i<5;i++){g.beginPath();for(let x=0;x<W;x+=3){let p=x/W,env=Math.sin(p*Math.PI),q=micData?micData[Math.min(micData.length-1,Math.floor(p*(micData.length-1)))]*H*.34:Math.sin(p*(8+i*2)*Math.PI+t*.002+i)*H*(.013+energy*.18);let y=cy+q*env+Math.sin(p*15+t*.001+i)*env*8*(i+1);if(x===0)g.moveTo(x,y);else g.lineTo(x,y)}g.strokeStyle=rgba(c,.12+(4-i)*.1);g.lineWidth=i===0?2:1;g.stroke()}
  for(let j=0;j<4;j++)circle(W/2,cy,(Math.min(W,H)*.075)*(j+1)+Math.sin(t*.0008+j)*5+energy*(j+1)*8,null,rgba(c,.07+energy*.08));
- toyFace(W*.5,H*.30+Math.sin(t*.002)*3,Math.min(28,H*.105)*(1+energy*.16),c,'ghost',energy);drawRipples(c,dt,35)
+ toyFace(W*.5,H*.30+Math.sin(t*.002)*3,Math.min(23,H*.095)*(1+energy*.16),c,'ghost',energy);drawRipples(c,dt,35)
 }
 function drawOrbit(dt){
  let c=configs.orbit.color,cx=W/2,cy=H/2,R=Math.min(W,H)*.435;
@@ -335,7 +335,7 @@ function drawOrbit(dt){
  if(orbitRunning&&p.enabled){p.phase=(p.phase+dt*(settings.orbit.bpm/60)/p.beats)%1;if(p.phase<prev){p.flash=1;note(planetNotes[i],.18-i*.012,1.2,settings.orbit.tone,Math.sin(i)*.65)}}
  p.flash*=Math.pow(.025,dt);let angle=p.phase*Math.PI*2-Math.PI/2,x=cx+Math.cos(angle)*rad,y=cy+Math.sin(angle)*rad;
  circle(cx,cy,rad,null,rgba(c,p.enabled?.32+p.flash*.4:.07),p.flash>.1?2:1);
- if(p.enabled){glow(x,y,20+p.flash*34,c,.35+p.flash*.55);toyFace(x,y,8+i*.7+p.flash*2,['#f6c5d2','#fcda9c','#aeedd6','#d5c2ff','#b5dcfa'][i],'dot',p.flash);}else circle(x,y,4,null,rgba(c,.24));
+ if(p.enabled){glow(x,y,20+p.flash*34,c,.35+p.flash*.55);toyFace(x,y,7+i*.65+p.flash*2,['#f6c5d2','#fcda9c','#aeedd6','#d5c2ff','#b5dcfa'][i],'dot',p.flash);}else circle(x,y,4,null,rgba(c,.24));
  if(p.flash>.05)circle(cx,cy,rad+p.flash*10,null,rgba(c,p.flash*.4));
  g.fillStyle=rgba(c,.6);g.font='10px ui-monospace, monospace';g.fillText(p.beats+'B',cx+7,cy-rad+12);
  }
@@ -344,7 +344,7 @@ function drawOrbit(dt){
 function drawRain(dt,t){
  let c=configs.rain.color;if(rainRunning){rainTimer-=dt;if(rainTimer<=0){spawnDrop(Math.random()*.92+.04,.20+Math.random()*.66);rainTimer=Math.max(.055,(1.8-settings.rain.density*.017)*(.6+Math.random()*.8))}}
  cloud(W*.22,H*.17,18,'rgba(193,224,255,.28)');cloud(W*.77,H*.18,21,'rgba(193,224,255,.25)');for(let i=0;i<10;i++){let y=H*(.22+i*.072);line(0,y,W,y,rgba(c,.024))}
- for(let i=drops.length-1;i>=0;i--){let d=drops[i];d.y+=d.speed*dt;if(d.y>=d.target){rainNote(d.x/W,d.target/H);drops.splice(i,1);continue}line(d.x,d.y-17,d.x,d.y,rgba(c,.42),1.1);glow(d.x,d.y,13,c,.24);toyFace(d.x,d.y,7.5,c,'drop')}
+ for(let i=drops.length-1;i>=0;i--){let d=drops[i];d.y+=d.speed*dt;if(d.y>=d.target){rainNote(d.x/W,d.target/H);drops.splice(i,1);continue}line(d.x,d.y-17,d.x,d.y,rgba(c,.42),1.1);glow(d.x,d.y,13,c,.24);toyFace(d.x,d.y,5.5,c,'drop')}
  drawRipples(c,dt,48);
 }
 function updateStage(){
