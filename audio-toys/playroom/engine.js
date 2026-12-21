@@ -12,7 +12,7 @@ const embedded=params.get('embedded')==='1' && window.parent!==window && !!windo
 const studio=embedded?window.parent.AudioToysStudio:null;
 const remoteId=!embedded?params.get('remote'):null;
 const remoteKey=remoteId?'at-'+Math.random().toString(36).slice(2):null;
-let remoteBus=null,remoteLive=false,remoteAudio=false,remoteLast=0,remoteMicActive=false,remoteSnapshot='';
+let remoteBus=null,remoteLive=false,remoteAudio=false,remoteLast=0,remoteMicActive=false,remoteSnapshot='',remoteRunning=false,remotePlayback='STOPPED';
 if(embedded)document.body.classList.add('embedded');
 if(remoteId)document.body.classList.add('remote');
 let mode='ambient',W=1,H=1,dpr=1,active=false,muted=false,started=false;
@@ -38,7 +38,7 @@ function initAudio(){
  return true;
 }
 async function unlock(){if(remoteId){active=remoteLive&&remoteAudio;updateStatus();if(!active)say('ミキサータブを開き、START AUDIOを押してください。');return active}try{if(!initAudio())return false;if(embedded){await studio.startAudio(false)}else if(ac.state!=='running') await ac.resume();if(ac.state!=='running')throw Error('Audio is suspended');active=true;updateStatus();return true;}catch(e){say('音声を開始できませんでした。SOUND ONをタップして再試行してください。');return false;}}
-function updateStatus(){if(embedded)active=studio.isRunning();if(remoteId)active=remoteAudio&&remoteLive;let play=active&&!muted;$('soundText').textContent=play?'MUTE':muted?'UNMUTE':'SOUND ON';$('sound').setAttribute('aria-label',play?'ミュート':'音声を開始');$('sound').classList.toggle('on',play);$('status').textContent=play?'AUDIO LIVE':'READY';$('statusDot').classList.toggle('on',play);}
+function updateStatus(){if(embedded)active=studio.isRunning();if(remoteId)active=remoteAudio&&remoteLive;let play=active&&!muted;$('soundText').textContent=play?'MUTE':muted?'UNMUTE':'SOUND ON';$('sound').setAttribute('aria-label',play?'ミュート':'音声を開始');$('sound').classList.toggle('on',play);$('status').textContent=remoteId?(!remoteLive?'CONNECTING':!remoteAudio?'AUDIO OFF':remotePlayback):(play?'AUDIO LIVE':'READY');$('statusDot').classList.toggle('on',remoteId?play&&remoteRunning:play);}
 function setMaster(){if(ac)master.gain.setTargetAtTime(muted?0:Number($('volume').value)/100*.65,ac.currentTime,.03);}
 $('sound').onclick=async()=>{if(remoteId){sendRemote({type:'hello'});return}if(!active){await unlock();muted=false;}else muted=!muted;setMaster();updateStatus();};
 $('volume').oninput=setMaster;
@@ -77,8 +77,10 @@ function renderControls(){
  $('controls').innerHTML='';recordButton=null;
  if(!embedded){
   let transport=control('',true);
-  action('▶ PLAY',()=>{if(remoteId){sendRemote({type:'play'});return}playToy()},'primary',transport);
-  action('■ STOP',()=>{if(remoteId){sendRemote({type:'stop'});return}stopToy()},'',transport);
+  let playing=remoteId&&isPlaying();
+  let playButton=action('▶ PLAY',()=>{if(remoteId){sendRemote({type:'play'});return}playToy()},(!remoteId||playing)?'primary':'',transport);
+  let stopButton=action('■ STOP',()=>{if(remoteId){sendRemote({type:'stop'});return}stopToy()},remoteId&&!playing?'selected':'',transport);
+  if(remoteId){playButton.setAttribute('aria-pressed',String(playing));stopButton.setAttribute('aria-pressed',String(!playing));}
  }
  if(mode==='ambient'){
   choices('TONE','tone',['AIR','WARM','GLASS'],true);
@@ -178,8 +180,8 @@ function stopToy(){
  playGeneration++;micGeneration++;gravityAuto=false;stopAuto();stopHeld();pauseLoop();echoDemo=false;orbitRunning=false;rainRunning=false;stopMic();balls.length=0;drops.length=0;
  renderControls();updateStage();say('停止しました。残響は自然に減衰します。');
 }
-function isPlaying(){return mode==='ambient'?(ambientAuto||recordState==='playing'||recordState==='recording'||held.size>0):mode==='gravity'?(gravityAuto||balls.length>0):mode==='echo'?(echoDemo||!!mic||remoteMicActive):mode==='orbit'?orbitRunning:mode==='rain'?(rainRunning||drops.length>0):false}
-function playbackLabel(){if(mode==='ambient'){if(recordState==='recording')return 'RECORDING';if(recordState==='playing')return 'LOOP';if(ambientAuto)return 'AUTO PLAY';if(recordState==='paused')return 'LOOP READY';if(held.size)return 'LIVE'}if(mode==='echo'&&(mic||remoteMicActive))return 'MIC LIVE';return isPlaying()?'AUTO PLAY':'STOPPED'}
+function isPlaying(){if(remoteId)return remoteLive&&remoteRunning;return mode==='ambient'?(ambientAuto||recordState==='playing'||recordState==='recording'||held.size>0):mode==='gravity'?(gravityAuto||balls.length>0):mode==='echo'?(echoDemo||!!mic||remoteMicActive):mode==='orbit'?orbitRunning:mode==='rain'?(rainRunning||drops.length>0):false}
+function playbackLabel(){if(remoteId)return remoteLive?remotePlayback:'CONNECTING';if(mode==='ambient'){if(recordState==='recording')return 'RECORDING';if(recordState==='playing')return 'LOOP';if(ambientAuto)return 'AUTO PLAY';if(recordState==='paused')return 'LOOP READY';if(held.size)return 'LIVE'}if(mode==='echo'&&(mic||remoteMicActive))return 'MIC LIVE';return isPlaying()?'AUTO PLAY':'STOPPED'}
 async function toggleTilt(){
  if(tiltEnabled){window.removeEventListener('deviceorientation',onTilt);tiltEnabled=false;tilt=0;renderControls();return}
  try{if(typeof DeviceOrientationEvent==='undefined')throw Error();if(typeof DeviceOrientationEvent.requestPermission==='function'&&await DeviceOrientationEvent.requestPermission()!=='granted')throw Error();window.addEventListener('deviceorientation',onTilt);tiltEnabled=true;say('端末の傾きがフィルターに反映されます。');renderControls()}catch{say('この端末では傾きセンサーを利用できません。')}
@@ -239,8 +241,8 @@ function command(c,remote='studio'){
  case 'planet':if(mode==='orbit'&&planets[c.index]){planets[c.index].enabled=!!c.value;renderControls();}break;
  case 'tilt':if(mode==='ambient'&&Number.isFinite(c.value)){tilt=clamp(c.value,-60,60);held.forEach(v=>v&&moveVoice(v,v.x,v.y))}break;
  case 'clear':clearToy();break;
- case 'play':playToy();break;
- case 'stop':stopToy();break;
+ case 'play':return playToy();
+ case 'stop':return stopToy();
  case 'auto':startAmbientAuto();break;
  case 'loop':resumeLoop();break;
  case 'clearLoop':clearLoop();break;
@@ -254,13 +256,31 @@ if(remoteId&&typeof BroadcastChannel!=='undefined'){
  const banner=$('remoteBanner');banner.hidden=false;banner.textContent='STUDIO REMOTE · ミキサーとの接続待ち';
  remoteBus.onmessage=e=>{
   const a=e.data;if(a?.kind!=='state'||!a.toys?.[mode])return;
-  remoteLive=true;remoteAudio=!!a.audio;remoteLast=performance.now();banner.textContent=remoteAudio?'STUDIO REMOTE · 接続済み / 音声はミキサーから出力':'STUDIO REMOTE · ミキサーのSTART AUDIOを押してください。';
-  let q=a.toys[mode], snapshot=JSON.stringify([q.settings,q.recordState,q.recorded,q.ambientAuto,q.gravityAuto,q.orbitRunning,q.rainRunning,q.echoDemo,q.mic,q.planets]);
-  if(snapshot!==remoteSnapshot){remoteSnapshot=snapshot;settings[mode]={...q.settings};recordState=q.recordState;remoteRecorded=!!q.recorded;ambientAuto=!!q.ambientAuto;gravityAuto=!!q.gravityAuto;orbitRunning=!!q.orbitRunning;rainRunning=!!q.rainRunning;echoDemo=!!q.echoDemo;remoteMicActive=!!q.mic;if(mode==='orbit')planets.forEach((p,i)=>p.enabled=q.planets[i]);if(q.started)markStarted();renderControls();}
+  let reconnecting=!remoteLive;
+  remoteLive=true;remoteAudio=!!a.audio;remoteLast=Date.now();banner.textContent=remoteAudio?'STUDIO REMOTE · 接続済み / 音声はミキサーから出力':'STUDIO REMOTE · ミキサーのSTART AUDIOを押してください。';
+  let q=a.toys[mode], snapshot=JSON.stringify([q.settings,q.recordState,q.recorded,q.ambientAuto,q.gravityAuto,q.orbitRunning,q.rainRunning,q.echoDemo,q.mic,q.planets,q.running,q.playback,q.started]);
+  if(reconnecting||snapshot!==remoteSnapshot){
+   remoteSnapshot=snapshot;remoteRunning=!!q.running;remotePlayback=q.playback||(remoteRunning?'AUTO PLAY':'STOPPED');
+   settings[mode]={...q.settings};recordState=q.recordState;remoteRecorded=!!q.recorded;ambientAuto=!!q.ambientAuto;gravityAuto=!!q.gravityAuto;orbitRunning=!!q.orbitRunning;rainRunning=!!q.rainRunning;echoDemo=!!q.echoDemo;remoteMicActive=!!q.mic;
+   // The studio owns playback; discard stale local animation on a confirmed stop.
+   if(mode==='orbit')planets.forEach((p,i)=>p.enabled=q.planets[i]);if(q.started)markStarted();renderControls();
+  }
+  if(!q.running){balls.length=0;drops.length=0;ripples.length=0;touchPositions.clear();held.clear();}
   updateStatus();updateStage();
  };
- sendRemote({type:'hello'});
- setInterval(()=>{if(remoteLive&&performance.now()-remoteLast>5000){remoteLive=false;remoteAudio=false;ambientAuto=gravityAuto=orbitRunning=rainRunning=echoDemo=false;banner.textContent='STUDIO REMOTE · ミキサーとの接続待ち';updateStatus()}sendRemote({type:'hello'})},2000);
+ const refreshRemote=()=>{remoteSnapshot='';sendRemote({type:'hello'});};
+ refreshRemote();
+ window.addEventListener('focus',refreshRemote);
+ window.addEventListener('pageshow',refreshRemote);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshRemote();});
+ setInterval(()=>{
+  if(remoteLive&&Date.now()-remoteLast>10000){
+   remoteLive=false;remoteAudio=false;remoteSnapshot='';remoteRunning=false;remotePlayback='CONNECTING';
+   ambientAuto=gravityAuto=orbitRunning=rainRunning=echoDemo=remoteMicActive=false;balls.length=0;drops.length=0;ripples.length=0;
+   banner.textContent='STUDIO REMOTE · ミキサーとの接続待ち';renderControls();updateStatus();updateStage();
+  }
+  sendRemote({type:'hello'});
+ },2000);
 }
 $('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大4本の指でタッチして演奏。横で音程、縦でフィルター。4音を押さえたまま5本目以降でキック。PLAYで自動演奏。RECで演奏を録音、FINISH RECでループ再生。STOPしても録音は保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整できます。</p><p><b>Echo</b> — START MICで加工音のみを出力（ヘッドホン推奨）。マイクは端末内で処理し、サーバーへ送信しません。DEMOでマイクなしでも試せます。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。STARTで動き、軌道のクリックで位相を変更。</p><p><b>Rain</b> — 雨量・音階・音色を選択。タップでも雫を作れます。</p>';$('dialog').showModal()};
 $('close').onclick=()=>$('dialog').close();
