@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10181c"><meta name="description" content="Play five sound instruments together in one persistent browser studio.">
+<title>Audio Toys — biasRecords</title>
+<script>if(new URLSearchParams(location.search).has('embedded')||new URLSearchParams(location.search).has('remote'))location.replace('toy.html'+location.search+location.hash);</script>
+<link rel="stylesheet" href="studio.css"></head>
+<body><main class="shell">
+<header class="head"><button class="brand brand-button" id="home"><span class="wordmark">bias<span>Records</span><i></i></span><span class="title">AUDIO TOYS</span></button><div class="head-actions"><span id="playingCount" class="playing-count">0 / 5 PLAYING</span><button id="audioStart" class="btn primary">◉ START AUDIO</button></div></header>
+<nav id="editorNav" class="workspace-nav" aria-label="Instrument and mixer pages"></nav>
+<div class="workspace-note"><span>楽器を切り替えても、再生中の音は続きます。</span><button id="quickStop" class="btn stop">■ STOP ALL</button></div>
+<section id="instrumentView" class="editor active">
+  <div class="editor-head"><div class="instrument-state"><h2 id="editorName">Ambient</h2><span id="instrumentState" class="track-state">STOPPED</span></div><div class="instrument-transport">
+    <button id="toyPlay" class="btn primary">▶ PLAY</button><button id="toyStop" class="btn stop">■ STOP</button><a id="popout" class="btn remote-link" target="_blank" rel="noopener">REMOTE TAB</a>
+  </div></div>
+  <div id="frames" class="frames"></div>
+</section>
+<section id="mixerView" hidden>
+  <section class="transport" aria-label="Transport">
+    <div class="transport-main"><div class="eyebrow">AUDIO TOYS STUDIO</div><h1>Mixer.</h1><p>5つの楽器をひとつのステレオミックスへ。</p></div>
+    <div class="tools"><label class="tempo"><span>MASTER BPM</span><input id="bpm" type="number" value="90" min="40" max="160" step="1" inputmode="numeric"></label>
+      <button id="play" class="btn">▶ PLAY ALL</button><button id="sync" class="btn">SYNC</button><button id="stop" class="btn stop">■ STOP ALL</button></div>
+  </section>
+  <div class="mixer-title"><h2>Channels</h2><div class="mixer-status"><i id="statusDot"></i><span id="statusText">AUDIO OFFLINE</span><span id="remoteCount">0 REMOTES</span></div></div>
+  <div id="channels" class="mixer" aria-label="Mixer channels"></div>
+  <section class="session">
+    <div class="section-title">SESSION</div><div class="presets"><label for="slot">Preset</label><select id="slot"><option>A</option><option>B</option><option>C</option></select><button id="save" class="btn">SAVE</button><button id="load" class="btn">LOAD</button></div>
+    <div class="record"><button id="record" class="btn red">● RECORD MIX</button><button id="download" class="btn" disabled>SAVE AUDIO</button></div>
+    <div id="notice" role="status" aria-live="polite">PLAYで楽器を再生。チャンネルを選んでミックス。</div>
+  </section>
+</section>
+<footer><span>© biasRecords</span><span>Audio is generated and recorded locally in your browser.</span></footer></main>
+<script src="studio.js" defer></script></body></html>
