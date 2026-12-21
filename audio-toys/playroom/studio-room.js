@@ -58,7 +58,7 @@ window.AudioToysStudio={context,input,startAudio,isRunning:()=>ac?.state==='runn
 function create(tag,cls,text){let el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
 function btn(text,fn,cls='btn'){let b=create('button',cls,text);b.type='button';b.onclick=fn;return b}
 function range(min,max,value,label){let i=create('input');i.type='range';i.min=min;i.max=max;i.value=value;i.setAttribute('aria-label',label);return i}
-function remoteURL(id){return 'instrument.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'&v=20261221-audit#'+id}
+function remoteURL(id){return 'instrument.html?remote='+encodeURIComponent(session)+'&toy='+encodeURIComponent(id)+'&v=20261221-audit3#'+id}
 function strip(toy,idx){
  const main=toy.id==='master',t=main?master:tracks[toy.id],el=create('section','strip'+(main?' master-strip':''));el.style.setProperty('--ch',toy.color);el.setAttribute('aria-label',toy.name+' channel');
  let u={el,slider:{},values:{}};ui[toy.id]=u;let head=create('div','strip-head');head.append(create('span','strip-icon',toy.icon));let name=create(main?'span':'button','strip-name',toy.name);if(!main)name.onclick=()=>selectToy(toy.id);head.append(name,create('span','strip-num',main?'L/R':String(idx+1).padStart(2,'0')));el.append(head);
@@ -86,7 +86,7 @@ function renderStripValues(){for(let toy of [...TOYS,{id:'master'}]){let t=toy.i
 for(let [i,toy] of TOYS.entries())$('channels').append(strip(toy,i));
 $('channels').append(strip({id:'master',name:'Master',color:'#9ae9ac',icon:'▥'},5));
 for(let toy of TOYS){
- let f=create('iframe');f.src='instrument.html?embedded=1&toy='+toy.id+'&v=20261221-audit#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);updatePlaybackUI();broadcast()};frames[toy.id]=f;$('frames').append(f);
+ let f=create('iframe');f.src='instrument.html?embedded=1&toy='+toy.id+'&v=20261221-audit3#'+toy.id;f.title=toy.name+' instrument';f.allow='microphone';f.loading='eager';f.onload=()=>{engine(toy.id)?.setTempo(tempo);updatePlaybackUI();broadcast()};frames[toy.id]=f;$('frames').append(f);
  addNav(toy);
 }
 addNav({id:'mixer',name:'Mixer',color:'#9ae9ac',icon:'▥'});
