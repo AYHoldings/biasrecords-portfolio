@@ -49,12 +49,12 @@ body.playroom-expanded #mixerView .transport{position:sticky;top:0;z-index:2;bac
   <div id="channels" class="mixer" aria-label="Mixer channels"></div>
   <section class="session">
     <div class="section-title">SESSION</div><div class="presets"><label for="slot" title="音色とミックス設定のみ。ループや録音は含みません。">Settings preset</label><select id="slot"><option>A</option><option>B</option><option>C</option></select><button id="save" class="btn">SAVE</button><button id="load" class="btn">LOAD</button></div>
-    <div class="record"><button id="record" class="btn red">● RECORD MIX</button><button id="download" class="btn" disabled>SAVE AUDIO</button></div>
+    <div class="record"><button id="record" class="btn red">● RECORD MIX</button><button id="download" class="btn" disabled>SAVE MP3</button></div>
     <div id="notice" role="status" aria-live="polite">PLAYで楽器を再生。チャンネルを選んでミックス。</div>
   </section>
 </section>
-<footer><span>© biasRecords</span><span>Audio is generated and recorded locally in your browser.</span></footer></main>
-<script src="studio-room.js?v=20261221-sametab1" defer></script>
+<footer><span>© biasRecords</span><span>Audio is generated and recorded locally in your browser. <a href="vendor/LAME-LICENSE.txt" target="_blank" rel="noopener">MP3 encoder: LAME (LGPL)</a></span></footer></main>
+<script src="studio-room.js?v=20261222-mp3" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const buttons=[...document.querySelectorAll('.focus-toggle')];
