@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), canvas=$('canvas'), g=canvas.getContext('2d');
 const configs={
- ambient:{name:'Ambient',icon:'◉',type:'TOUCH SYNTHESIZER',sub:'Touch & drift',desc:'指で音を重ね、スワイプで音色を変える。',color:'#78e2cb',soft:'#173b36',bg:'#254b4c',hint:'TOUCH THE FIELD',hint2:'最大5音・6本目からキック / Touch or drag',foot:'X = PITCH　 Y = TIMBRE'},
+ ambient:{name:'Ambient',icon:'◉',type:'TOUCH SYNTHESIZER',sub:'Touch & drift',desc:'指で音を重ね、スワイプで音色を変える。',color:'#78e2cb',soft:'#173b36',bg:'#254b4c',hint:'TOUCH THE FIELD',hint2:'最大4音・5本目からキック / Touch or drag',foot:'X = PITCH　 Y = TIMBRE'},
  gravity:{name:'Gravity',icon:'↓',type:'PHYSICS INSTRUMENT',sub:'Drop & bounce',desc:'音の粒を落とす。跳ね返るたびに旋律が生まれる。',color:'#ffd08c',soft:'#46351e',bg:'#58423e',hint:'DROP A PARTICLE',hint2:'タップして落とす / Tap anywhere',foot:'POSITION = PITCH　 IMPACT = VELOCITY'},
  echo:{name:'Echo',icon:'≋',type:'VOICE TRANSFORMER',sub:'Speak & decay',desc:'声や身の回りの音を、ゆっくり溶けるアンビエントへ。',color:'#d9abff',soft:'#39294c',bg:'#4d3e60',hint:'LISTEN TO THE SPACE',hint2:'START MIC または DEMO / Use headphones',foot:'LIVE INPUT　 ·　 WET SIGNAL ONLY'},
  orbit:{name:'Orbit',icon:'◎',type:'ORBITAL SEQUENCER',sub:'Space & rhythm',desc:'惑星を走らせる。異なる周期がポリリズムを作る。',color:'#9abaff',soft:'#253b61',bg:'#344568',hint:'START THE ORBITS',hint2:'軌道をタップして惑星の位置を変更',foot:'ONE REVOLUTION = ONE NOTE'},
@@ -193,7 +193,7 @@ function performDown(id,x,y){
  let m=mode;markStarted();
  if(m==='ambient'){
   touchPositions.set(id,{x,y});
-  if(touchPositions.size>5){unlock().then(ok=>{if(ok&&mode===m){kick();recordEvent('kick',id,x,y)}});return;}
+  if(held.size>=4){unlock().then(ok=>{if(ok&&mode===m){kick();recordEvent('kick',id,x,y)}});return;}
   held.set(id,null);recordEvent('down',id,x,y);unlock().then(ok=>{if(ok&&mode===m&&held.has(id)){let p=touchPositions.get(id);held.set(id,ambientVoice(p.x,p.y));}});
  }else if(m==='gravity'){unlock();spawnBall(x,y)}
  else if(m==='rain'){unlock();spawnDrop(x,y)}
@@ -262,7 +262,7 @@ if(remoteId&&typeof BroadcastChannel!=='undefined'){
  sendRemote({type:'hello'});
  setInterval(()=>{if(remoteLive&&performance.now()-remoteLast>5000){remoteLive=false;remoteAudio=false;ambientAuto=gravityAuto=orbitRunning=rainRunning=echoDemo=false;banner.textContent='STUDIO REMOTE · ミキサーとの接続待ち';updateStatus()}sendRemote({type:'hello'})},2000);
 }
-$('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大5本の指でタッチして演奏。横で音程、縦でフィルター。6本目からキック。PLAYで自動演奏。RECで演奏を録音、FINISH RECでループ再生。STOPしても録音は保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整できます。</p><p><b>Echo</b> — START MICで加工音のみを出力（ヘッドホン推奨）。マイクは端末内で処理し、サーバーへ送信しません。DEMOでマイクなしでも試せます。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。STARTで動き、軌道のクリックで位相を変更。</p><p><b>Rain</b> — 雨量・音階・音色を選択。タップでも雫を作れます。</p>';$('dialog').showModal()};
+$('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大4本の指でタッチして演奏。横で音程、縦でフィルター。4音を押さえたまま5本目以降でキック。PLAYで自動演奏。RECで演奏を録音、FINISH RECでループ再生。STOPしても録音は保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整できます。</p><p><b>Echo</b> — START MICで加工音のみを出力（ヘッドホン推奨）。マイクは端末内で処理し、サーバーへ送信しません。DEMOでマイクなしでも試せます。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。STARTで動き、軌道のクリックで位相を変更。</p><p><b>Rain</b> — 雨量・音階・音色を選択。タップでも雫を作れます。</p>';$('dialog').showModal()};
 $('close').onclick=()=>$('dialog').close();
 function resize(){let rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;let oldW=W,oldH=H;W=rect.width;H=rect.height;dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);g.setTransform(dpr,0,0,dpr,0,0);if(oldW>1&&oldH>1){balls.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH});drops.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH;b.target*=H/oldH});ripples.forEach(r=>{r.x*=W/oldW;r.y*=H/oldH})}}
 new ResizeObserver(resize).observe(canvas);
@@ -350,7 +350,7 @@ function drawRain(dt,t){
 function updateStage(){
  let label={ambient:'VOICE FIELD',gravity:'PARTICLE CHAMBER',echo:'WET FX BUS',orbit:'POLYRHYTHMIC SYSTEM',rain:'PRECIPITATION FIELD'};
  $('stageLabel').textContent=label[mode];let info='';
- if(mode==='ambient'){info=held.size+'/5 TOUCH VOICES';if(ambientAuto)info+=' · AUTO';if(recordState==='recording')info+='  · REC '+Math.min(100,Math.round((performance.now()-recordStart)/1000/loopDuration()*100))+'%';if(recordState==='playing')info+='  · LOOP';if(recordState==='paused')info+='  · LOOP READY'}
+ if(mode==='ambient'){info=held.size+'/4 TOUCH VOICES';if(ambientAuto)info+=' · AUTO';if(recordState==='recording')info+='  · REC '+Math.min(100,Math.round((performance.now()-recordStart)/1000/loopDuration()*100))+'%';if(recordState==='playing')info+='  · LOOP';if(recordState==='paused')info+='  · LOOP READY'}
  if(mode==='gravity')info=balls.length+' PARTICLES'+(gravityAuto?' · AUTO':'');
  if(mode==='echo')info=(mic||remoteMicActive)?'MIC ACTIVE':echoDemo?'DEMO MODE':'MIC OFF';
  if(mode==='orbit')info=settings.orbit.bpm+' BPM  · '+planets.filter(p=>p.enabled).length+' ACTIVE';
