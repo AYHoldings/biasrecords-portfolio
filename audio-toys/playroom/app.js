@@ -271,7 +271,7 @@ function circle(x,y,r,fill,stroke,width=1){g.beginPath();g.arc(x,y,Math.max(0,r)
 function line(x,y,X,Y,color,width=1){g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.strokeStyle=color;g.lineWidth=width;g.stroke()}
 function glow(x,y,r,color,strength=.5){let gr=g.createRadialGradient(x,y,0,x,y,Math.max(1,r));gr.addColorStop(0,rgba(color,strength));gr.addColorStop(.25,rgba(color,strength*.35));gr.addColorStop(1,rgba(color,0));circle(x,y,r,gr)}
 function grid(color,dx=50,dy=50){g.strokeStyle=rgba(color,.048);g.lineWidth=1;g.beginPath();for(let x=(W%dx)/2;x<W;x+=dx){g.moveTo(x,0);g.lineTo(x,H)}for(let y=(H%dy)/2;y<H;y+=dy){g.moveTo(0,y);g.lineTo(W,y)}g.stroke()}
-function base(){let c=configs[mode],gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,c.bg);gr.addColorStop(1,'#24263b');g.fillStyle=gr;g.fillRect(0,0,W,H);glow(W*.5,H*.5,Math.max(W,H)*.56,c.color,.12);grid(c.color,Math.max(36,W/20),Math.max(36,H/10));for(let i=0;i<19;i++){let x=((i*137.51+39)%100)/100*W,y=((i*71.91+19)%100)/100*H,r=i%5===0?2.1:1.05;circle(x,y,r,rgba(c,.14+(i%4)*.07))}}
+function base(){let c=configs[mode],gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,c.bg);gr.addColorStop(1,'#24263b');g.fillStyle=gr;g.fillRect(0,0,W,H);glow(W*.5,H*.5,Math.max(W,H)*.56,c.color,.12);grid(c.color,Math.max(36,W/20),Math.max(36,H/10));for(let i=0;i<19;i++){let x=((i*137.51+39)%100)/100*W,y=((i*71.91+19)%100)/100*H,r=i%5===0?2.1:1.05;circle(x,y,r,rgba(c.color,.14+(i%4)*.07))}}
 // The little faces are purely visual; the original synthesis and timing are unchanged.
 function toyFace(x,y,r,color,kind='dot',pulse=0){
  if(!Number.isFinite(x+y+r)||r<3)return;
