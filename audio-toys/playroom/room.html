@@ -4,14 +4,38 @@
 <meta name="theme-color" content="#f8f5fb"><meta name="description" content="Play five sound instruments together in one persistent browser studio.">
 <title>Audio Toys — biasRecords</title>
 <script>if(new URLSearchParams(location.search).has('embedded')||new URLSearchParams(location.search).has('remote'))location.replace('instrument.html'+location.search+location.hash);</script>
-<link rel="stylesheet" href="studio.css"></head>
+<link rel="stylesheet" href="studio.css">
+<style>
+/* Focus mode: keep the live instrument iframe mounted while resizing its viewport. */
+.focus-toggle{gap:5px;flex-shrink:0}
+.focus-toggle[aria-pressed="true"]{background:#e4f5eb;border-color:#acd6c2;color:#39795f}
+body.playroom-expanded{overflow:hidden;overscroll-behavior:none}
+body.playroom-expanded .shell>.head,
+body.playroom-expanded .shell>.workspace-nav,
+body.playroom-expanded .shell>.workspace-note,
+body.playroom-expanded .shell>footer{visibility:hidden}
+body.playroom-expanded #instrumentView.active,
+body.playroom-expanded #mixerView:not([hidden]){
+  position:fixed;inset:0;z-index:1000;width:100%;height:100%;
+  height:100dvh;padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  border:0;border-radius:0;background:var(--panel);box-shadow:none;
+}
+body.playroom-expanded #instrumentView.active{display:flex;flex-direction:column;overflow:hidden}
+body.playroom-expanded #instrumentView.active .editor-head{flex:none}
+body.playroom-expanded #instrumentView.active .frames{flex:1 1 0;height:auto;min-height:0}
+body.playroom-expanded #mixerView:not([hidden]){overflow:auto;overscroll-behavior:contain}
+body.playroom-expanded #mixerView .transport{position:sticky;top:0;z-index:2;background:var(--panel)}
+@media(max-width:820px){.editor-head{flex-wrap:wrap;gap:6px}.instrument-transport{flex-wrap:wrap;justify-content:flex-end}.focus-toggle{min-height:36px!important}}
+@media(max-width:410px){.instrument-transport{gap:4px}.instrument-transport .focus-toggle{padding:6px 7px}}
+</style>
+</head>
 <body><main class="shell">
 <header class="head"><button class="brand brand-button" id="home"><span class="wordmark">bias<span>Records</span><i></i></span><span class="title">AUDIO TOYS</span></button><div class="head-actions"><span id="playingCount" class="playing-count">0 / 5 PLAYING</span><button id="audioStart" class="btn primary">◉ START AUDIO</button></div></header>
 <nav id="editorNav" class="workspace-nav" aria-label="Instrument and mixer pages"></nav>
 <div class="workspace-note"><span>楽器を切り替えても、再生中の音は続きます。</span><button id="quickStop" class="btn stop">■ STOP ALL</button></div>
 <section id="instrumentView" class="editor active">
   <div class="editor-head"><div class="instrument-state"><h2 id="editorName">Ambient</h2><span id="instrumentState" class="track-state">STOPPED</span></div><div class="instrument-transport">
-    <button id="toyPlay" class="btn primary">▶ PLAY</button><button id="toyStop" class="btn stop">■ STOP</button><a id="popout" class="btn remote-link" target="_blank" rel="noopener">REMOTE TAB</a>
+    <button id="toyPlay" class="btn primary">▶ PLAY</button><button id="toyStop" class="btn stop">■ STOP</button><a id="popout" class="btn remote-link" target="_blank" rel="noopener">REMOTE TAB</a><button type="button" class="btn focus-toggle" aria-pressed="false" aria-label="操作画面を最大化">⛶ 最大化</button>
   </div></div>
   <div id="frames" class="frames"></div>
 </section>
@@ -19,7 +43,7 @@
   <section class="transport" aria-label="Transport">
     <div class="transport-main"><div class="eyebrow">AUDIO TOYS STUDIO</div><h1>Mixer.</h1><p>5つの楽器をひとつのステレオミックスへ。</p></div>
     <div class="tools"><label class="tempo"><span>MASTER BPM</span><input id="bpm" type="number" value="90" min="40" max="160" step="1" inputmode="numeric"></label>
-      <button id="play" class="btn">▶ PLAY ALL</button><button id="sync" class="btn">SYNC</button><button id="stop" class="btn stop">■ STOP ALL</button></div>
+      <button id="play" class="btn">▶ PLAY ALL</button><button id="sync" class="btn">SYNC</button><button id="stop" class="btn stop">■ STOP ALL</button><button type="button" class="btn focus-toggle" aria-pressed="false" aria-label="操作画面を最大化">⛶ 最大化</button></div>
   </section>
   <div class="mixer-title"><h2>Channels</h2><div class="mixer-status"><i id="statusDot"></i><span id="statusText">AUDIO OFFLINE</span><span id="remoteCount">0 REMOTES</span></div></div>
   <div id="channels" class="mixer" aria-label="Mixer channels"></div>
@@ -30,4 +54,50 @@
   </section>
 </section>
 <footer><span>© biasRecords</span><span>Audio is generated and recorded locally in your browser.</span></footer></main>
-<script src="studio-room.js" defer></script></body></html>
+<script src="studio-room.js" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+  const buttons=[...document.querySelectorAll('.focus-toggle')];
+  const frames=[...document.querySelectorAll('#frames iframe')];
+  let expanded=false,previousScroll=0;
+  function onEscape(event){
+    if(event.key==='Escape'&&expanded){event.preventDefault();setExpanded(false,true);}
+  }
+  function syncFrame(frame){
+    try{
+      const doc=frame.contentDocument;
+      if(!doc||!doc.body)return;
+      if(!doc.getElementById('playroom-focus-style')){
+        const style=doc.createElement('style');
+        style.id='playroom-focus-style';
+        style.textContent='body.embedded.playroom-focused .stage{height:max(260px,calc(100dvh - 58px));min-height:260px;max-height:none} body.embedded.playroom-focused .app{padding-inline:2px}';
+        doc.head.append(style);
+        doc.addEventListener('keydown',onEscape);
+      }
+      doc.body.classList.toggle('playroom-focused',expanded);
+    }catch(error){/* The normal layout remains usable if an iframe is unavailable. */}
+  }
+  function setExpanded(next,restoreFocus=false){
+    if(expanded===next)return;
+    if(next)previousScroll=window.scrollY;
+    expanded=next;
+    document.body.classList.toggle('playroom-expanded',expanded);
+    buttons.forEach(button=>{
+      button.setAttribute('aria-pressed',String(expanded));
+      button.setAttribute('aria-label',expanded?'通常表示に戻す':'操作画面を最大化');
+      button.textContent=expanded?'↙ 戻す':'⛶ 最大化';
+    });
+    frames.forEach(syncFrame);
+    if(!expanded){
+      window.scrollTo(0,previousScroll);
+      if(restoreFocus){
+        const active=document.querySelector('#mixerView:not([hidden]) .focus-toggle, #instrumentView.active .focus-toggle');
+        if(active)active.focus({preventScroll:true});
+      }
+    }
+  }
+  frames.forEach(frame=>{frame.addEventListener('load',()=>syncFrame(frame));syncFrame(frame);});
+  buttons.forEach(button=>button.addEventListener('click',()=>setExpanded(!expanded)));
+  window.addEventListener('keydown',onEscape);
+});
+</script></body></html>
