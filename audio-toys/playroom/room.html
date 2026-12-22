@@ -30,7 +30,7 @@ body.playroom-expanded #mixerView .transport{position:sticky;top:0;z-index:2;bac
 </style>
 </head>
 <body><main class="shell">
-<header class="head"><button class="brand brand-button" id="home"><span class="wordmark">bias<span>Records</span><i></i></span><span class="title">AUDIO TOYS</span></button><div class="head-actions"><span id="playingCount" class="playing-count">0 / 5 PLAYING</span><button id="audioStart" class="btn primary">◉ START AUDIO</button></div></header>
+<header class="head"><a class="brand brand-button" href="../../demo/?route=a" aria-label="biasRecords — Home (Route A)"><span class="wordmark">bias<span>Records</span></span><span class="title">AUDIO TOYS</span></a><div class="head-actions"><span id="playingCount" class="playing-count">0 / 5 PLAYING</span><button id="audioStart" class="btn primary">◉ START AUDIO</button></div></header>
 <nav id="editorNav" class="workspace-nav" aria-label="Instrument and mixer pages"></nav>
 <div class="workspace-note"><span id="workspaceStatus" role="status" aria-live="polite">楽器を切り替えても、再生中の音は続きます。</span><button id="quickStop" class="btn stop">■ STOP ALL</button></div>
 <section id="instrumentView" class="editor active">
@@ -54,7 +54,7 @@ body.playroom-expanded #mixerView .transport{position:sticky;top:0;z-index:2;bac
   </section>
 </section>
 <footer><span>© <a href="../../demo/?route=a" aria-label="biasRecords — Home (Route A)" style="color:inherit;text-decoration:underline;text-underline-offset:2px">biasRecords</a></span><span>Audio is generated and recorded locally in your browser. <a href="vendor/LAME-LICENSE.txt" target="_blank" rel="noopener">MP3 encoder: LAME (LGPL)</a></span></footer></main>
-<script src="studio-room.js?v=20261222-mp3" defer></script>
+<script src="studio-room.js?v=20261222-route-a" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const buttons=[...document.querySelectorAll('.focus-toggle')];

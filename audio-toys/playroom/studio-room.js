@@ -113,7 +113,7 @@ function updatePlaybackUI(){
  if(selected!=='mixer'){const st=engine(selected)?.getState();$('instrumentState').textContent=st?.playback||'LOADING';$('instrumentState').classList.toggle('live',!!st?.running);$('toyPlay').disabled=!st;$('toyStop').disabled=!st;$('toyPlay').classList.toggle('is-playing',!!st?.running)}
 }
 let initial=location.hash.slice(1);selectToy(initial==='mixer'||frames[initial]?initial:'ambient',false);
-window.addEventListener('hashchange',()=>selectToy(location.hash.slice(1),false));window.addEventListener('popstate',()=>selectToy(location.hash.slice(1),false));$('home').onclick=()=>selectToy('ambient');
+window.addEventListener('hashchange',()=>selectToy(location.hash.slice(1),false));window.addEventListener('popstate',()=>selectToy(location.hash.slice(1),false));
 async function playChannel(id){if(!engine(id))return;if(!await startAudio(false))return;await command(id,{type:'play'});updatePlaybackUI();broadcast()}
 function stopChannel(id){command(id,{type:'stop'});updatePlaybackUI();broadcast()}
 $('audioStart').onclick=()=>startAudio(true);
