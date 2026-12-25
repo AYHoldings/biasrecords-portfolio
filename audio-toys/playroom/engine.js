@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id), canvas=$('canvas'), g=canvas.getContext
 const configs={
  ambient:{name:'Ambient',icon:'◉',type:'TOUCH SYNTHESIZER',sub:'Touch & drift',desc:'指で音を重ね、スワイプで音色を変える。',color:'#78e2cb',soft:'#173b36',bg:'#254b4c',hint:'TOUCH THE FIELD',hint2:'最大4音・5本目からキック / Touch or drag',foot:'X = PITCH　 Y = TIMBRE'},
  gravity:{name:'Gravity',icon:'↓',type:'PHYSICS INSTRUMENT',sub:'Drop & bounce',desc:'音の粒を落とす。跳ね返るたびに旋律が生まれる。',color:'#ffd08c',soft:'#46351e',bg:'#58423e',hint:'DROP A PARTICLE',hint2:'タップして落とす / Tap anywhere',foot:'POSITION = PITCH　 IMPACT = VELOCITY'},
- echo:{name:'Echo',icon:'≋',type:'VOICE TRANSFORMER',sub:'Speak & decay',desc:'音声を加工して出力。録音はミキサーのRECORD MIX。',color:'#d9abff',soft:'#39294c',bg:'#4d3e60',hint:'LISTEN TO THE SPACE',hint2:'START MIC FX / DEMO · Use headphones',foot:'LIVE INPUT　 ·　 WET SIGNAL ONLY'},
+ echo:{name:'Echo',icon:'≋',type:'VOICE TRANSFORMER',sub:'Speak & decay',desc:'マイクまたは音声ファイルを残響で加工。録音はミキサーのRECORD MIX。',color:'#d9abff',soft:'#39294c',bg:'#4d3e60',hint:'LISTEN TO THE SPACE',hint2:'MIC FX / LOAD AUDIO / DEMO',foot:'MIC / FILE INPUT　 ·　 WET SIGNAL ONLY'},
  orbit:{name:'Orbit',icon:'◎',type:'ORBITAL SEQUENCER',sub:'Space & rhythm',desc:'惑星を走らせる。異なる周期がポリリズムを作る。',color:'#9abaff',soft:'#253b61',bg:'#344568',hint:'START THE ORBITS',hint2:'軌道をタップして惑星の位置を変更',foot:'ONE REVOLUTION = ONE NOTE'},
  rain:{name:'Rain',icon:'⋱',type:'GENERATIVE SOUND FIELD',sub:'Fall & bloom',desc:'雨の粒に音程を与える。雨量を変えて、景色を聴く。',color:'#8ad5ff',soft:'#193d52',bg:'#324d66',hint:'MAKE IT RAIN',hint2:'タップで雫を追加 / Tap or start rain',foot:'X = PITCH　 Y = IMPACT POINT'}
 };
@@ -23,6 +23,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const scaleNote=(x,root=48,octs=3)=>{const k=clamp(Math.floor(x*(pitchClass.length*octs)),0,pitchClass.length*octs-1);return root+pitchClass[k%5]+12*Math.floor(k/5)};
 let settings={ambient:{tone:'AIR',filter:65,bars:8,bpm:80},gravity:{gravity:54,bounce:68,rate:42,tone:'GLASS'},echo:{space:72,delay:55,feedback:45},orbit:{bpm:90,tone:'PLUCK'},rain:{density:45,root:'C',tone:'DROPS'}};
 let mic=null,micSource=null,micAnalyser=null,micData=null,micPending=false,micGeneration=0,echoDemo=false,lastDemo=0,echoEnergy=0,demoIndex=0;
+let echoFileBuffer=null,echoFileName='',echoFileSource=null,echoFileGain=null,echoFileAnalyser=null,echoFileData=null,echoFileLoop=true,echoFileLoading=false,echoFileGeneration=0,echoInput='demo';
 let orbitRunning=false,rainRunning=false,rainTimer=0,ambientAuto=false,gravityAuto=false,ambientStep=0,ambientNext=0,gravityTimer=0,autoVoices=[],playGeneration=0,tiltEnabled=false,tiltPending=false,tiltTimer=0,tilt=0; let previous=performance.now(), now=previous;
 let recordState='idle',recordEvents=[],recordStart=0,recordTime=0,recordBpm=80,remoteRecorded=false,loopStart=0,loopCursor=0,loopVoices=new Map(),recordButton=null;
 const planetNotes=[48,55,62,69,72]; const planetBeats=[2,3,4,5,7]; const planets=planetBeats.map((beats,i)=>({beats,phase: i*0.16,flash:0,enabled:true,idx:i}));
@@ -66,8 +67,8 @@ function filterFor(y){return clamp(180+(1-y)*4200+(settings.ambient.filter-50)*3
 function moveVoice(v,x,y){if(!v||!audioReady())return;let t=ac.currentTime,n=scaleNote(x,45,3);v.x=x;v.y=y;v.o.frequency.setTargetAtTime(freq(n),t,.1);v.o2.frequency.setTargetAtTime(freq(n)*(settings.ambient.tone==='GLASS'?2:1.005),t,.1);v.f.frequency.setTargetAtTime(filterFor(y),t,.07);if(v.p.pan)v.p.pan.setTargetAtTime((x-.5)*1.5,t,.1);}
 function release(v){if(!v||!ac)return;try{let t=ac.currentTime;v.a.gain.cancelScheduledValues(t);v.a.gain.setTargetAtTime(.0001,t,.22);v.o.stop(t+1.1);v.o2.stop(t+1.1);v.o.onended=()=>{v.o.disconnect();v.o2.disconnect();v.mix.disconnect();v.f.disconnect();v.a.disconnect();v.p.disconnect()}}catch{}}
 function stopHeld(){held.forEach(release);held.clear();touchPositions.clear();loopVoices.forEach(release);loopVoices.clear();}
-function clearToy(reset=true){playGeneration++;micGeneration++;stopAuto();gravityAuto=false;stopHeld();stopMic();echoDemo=false;orbitRunning=false;rainRunning=false;balls.length=drops.length=ripples.length=particles.length=0;recordState='idle';recordEvents=[];loopCursor=0;tilt=0;started=false;planets.forEach((p,i)=>{p.phase=i*.16;p.flash=0;if(reset)p.enabled=true});$('hint').style.opacity=.8;say('');if(reset){renderControls();updateStage();}}
-function setMode(key){if((embedded||remoteId)&&configs[params.get('toy')])key=params.get('toy');if(!configs[key])key='ambient';if(key!==mode)clearToy(false);mode=key;let a=configs[key];document.documentElement.style.setProperty('--accent',a.color);document.documentElement.style.setProperty('--soft',a.soft);document.body.dataset.toy=key;$('name').textContent=a.name;$('series').textContent=a.type;$('description').textContent=a.desc;$('hint').innerHTML=a.hint+'<small>'+(remoteId&&key==='echo'?'DEMO / MIC FXはSTUDIOで操作':a.hint2)+'</small>';$('stageFoot').textContent=a.foot;$('hint').style.opacity=started?0:.8;document.querySelectorAll('.tab').forEach(t=>{let current=t.dataset.mode===key;t.classList.toggle('active',current);t.setAttribute('aria-current',current?'page':'false')});renderControls();updateStage();if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);}
+function clearToy(reset=true){playGeneration++;micGeneration++;stopAuto();gravityAuto=false;stopHeld();stopEchoFile(true);stopMic();echoDemo=false;echoInput='demo';orbitRunning=false;rainRunning=false;balls.length=drops.length=ripples.length=particles.length=0;recordState='idle';recordEvents=[];loopCursor=0;tilt=0;started=false;planets.forEach((p,i)=>{p.phase=i*.16;p.flash=0;if(reset)p.enabled=true});$('hint').style.opacity=.8;say('');if(reset){renderControls();updateStage();}}
+function setMode(key){if((embedded||remoteId)&&configs[params.get('toy')])key=params.get('toy');if(!configs[key])key='ambient';if(key!==mode)clearToy(false);mode=key;let a=configs[key];document.documentElement.style.setProperty('--accent',a.color);document.documentElement.style.setProperty('--soft',a.soft);document.body.dataset.toy=key;$('name').textContent=a.name;$('series').textContent=a.type;$('description').textContent=a.desc;$('hint').innerHTML=a.hint+'<small>'+(remoteId&&key==='echo'?'MIC / FILEはSTUDIOで操作':a.hint2)+'</small>';$('stageFoot').textContent=a.foot;$('hint').style.opacity=started?0:.8;document.querySelectorAll('.tab').forEach(t=>{let current=t.dataset.mode===key;t.classList.toggle('active',current);t.setAttribute('aria-current',current?'page':'false')});renderControls();updateStage();if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);}
 Object.entries(configs).forEach(([key,c])=>{let b=document.createElement('button');b.className='tab';b.dataset.mode=key;b.innerHTML='<span class="symbol">'+c.icon+'</span><span><strong>'+c.name+'</strong><small>'+c.sub+'</small></span>';b.onclick=()=>setMode(key);$('nav').append(b)});
 function control(label,wide=false){let d=document.createElement('div');d.className='control'+(wide?' wide':'');if(label){let l=document.createElement('span');l.className='label';l.textContent=label;d.append(l)}$('controls').append(d);return d}
 function slider(label,key,min,max,suffix='',fn){let d=control(label),i=document.createElement('input'),v=document.createElement('span');i.type='range';i.min=min;i.max=max;i.value=settings[mode][key];i.setAttribute('aria-label',label);v.className='value';v.textContent=i.value+suffix;i.oninput=()=>{if(remoteId)remoteEditUntil=Date.now()+450;settings[mode][key]=Number(i.value);v.textContent=i.value+suffix;if(remoteId)sendRemote({type:'setting',key,value:Number(i.value)});else if(embedded&&key==='bpm')studio.setTempo(Number(i.value),mode);if(!remoteId)fn?.(Number(i.value));};d.append(i,v);}
@@ -103,6 +104,17 @@ function renderControls(){
   else if(navigator.mediaDevices?.getUserMedia){let button=action(mic?'STOP MIC FX':micPending?'MIC WAIT…':'START MIC FX',toggleMic,mic?'selected':'primary',d);button.disabled=micPending;}
   else {let label=document.createElement('span');label.className='label';label.textContent='MIC NOT AVAILABLE';d.append(label);}
   action(echoDemo?'STOP DEMO':'DEMO',toggleDemo,echoDemo?'selected':'',d);
+  if(remoteId){let label=document.createElement('span');label.className='label';label.textContent='FILE · STUDIO ONLY';d.append(label);}
+  else{
+   let f=control('FILE',true);f.style.flexWrap='wrap';f.style.flexBasis='100%';
+   let picker=document.createElement('input');picker.type='file';picker.accept='audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac';picker.hidden=true;picker.setAttribute('aria-label','音声ファイル');picker.onchange=()=>{let file=picker.files?.[0];if(file)loadEchoFile(file);};
+   f.append(picker);
+   action(echoFileLoading?'LOADING…':'LOAD AUDIO',()=>picker.click(),echoFileBuffer?'selected':'primary',f).disabled=echoFileLoading;
+   let play=action(echoFileSource?'■ STOP FILE':'▶ PLAY FILE',()=>echoFileSource?stopEchoFileUI():startEchoFile(),echoFileSource?'selected':'',f);play.disabled=!echoFileBuffer||echoFileLoading;
+   let loop=action(echoFileLoop?'LOOP ON':'LOOP OFF',()=>{echoFileLoop=!echoFileLoop;if(echoFileSource)echoFileSource.loop=echoFileLoop;renderControls();},echoFileLoop?'selected':'',f);loop.setAttribute('aria-pressed',String(echoFileLoop));
+   if(echoFileBuffer){action('CLEAR FILE',()=>{stopEchoFile(true);echoInput='demo';renderControls();updateStage();say('音声ファイルをクリアしました。');},'',f);}
+   let label=document.createElement('span');label.className='label';label.style.cssText='flex-basis:100%;white-space:normal;overflow-wrap:anywhere';label.textContent=echoFileLoading?'読み込み中…':echoFileName||'WAV / MP3 · 端末内で処理';f.append(label);
+  }
  }else if(mode==='orbit'){
   slider('TEMPO','bpm',40,160,' BPM');choices('TONE','tone',['PLUCK','BELL','WARM'],true);
   let d=control('PLANETS',true),s=document.createElement('div');s.className='seg';planets.forEach((p,i)=>{let b=document.createElement('button');b.textContent=['2','3','4','5','7'][i];b.setAttribute('aria-label',p.beats+' beats');b.classList.toggle('selected',p.enabled);b.onclick=()=>{p.enabled=!p.enabled;if(remoteId)sendRemote({type:'planet',index:i,value:p.enabled});b.classList.toggle('selected',p.enabled)};s.append(b)});d.append(s);
@@ -113,12 +125,47 @@ function renderControls(){
 }
 function applyEcho(){if(!ac)return;let s=settings.echo,t=ac.currentTime;wet.gain.setTargetAtTime(.1+s.space/100*.65,t,.12);delay.delayTime.setTargetAtTime(.12+s.delay/100*.9,t,.12);feedback.gain.setTargetAtTime(s.feedback/100*.64,t,.12);}
 function resetFX(){if(ac){let t=ac.currentTime;wet.gain.setTargetAtTime(.32,t,.15);delay.delayTime.setTargetAtTime(.48,t,.12);feedback.gain.setTargetAtTime(.33,t,.12)}}
+function stopEchoFile(clear=false){
+ echoFileGeneration++;echoFileLoading=false;
+ let source=echoFileSource,gain=echoFileGain,analyser=echoFileAnalyser;
+ echoFileSource=echoFileGain=echoFileAnalyser=echoFileData=null;
+ if(source){source.onended=null;try{source.stop()}catch{}try{source.disconnect()}catch{}}
+ try{gain?.disconnect();analyser?.disconnect()}catch{}
+ if(clear){echoFileBuffer=null;echoFileName='';}
+}
+function stopEchoFileUI(){stopEchoFile();renderControls();updateStage();say('ファイル再生を停止しました。残響は自然に減衰します。');}
+async function loadEchoFile(file){
+ if(remoteId||mode!=='echo')return;
+ if(file.size>40*1024*1024){say('40 MB以下の音声ファイルを選んでください。');return;}
+ stopEchoFile();micGeneration++;stopMic();echoDemo=false;echoInput='file';
+ const generation=++echoFileGeneration;echoFileLoading=true;renderControls();say('音声ファイルを読み込んでいます…');
+ try{
+  if(!initAudio())throw Error('audio unavailable');
+  const bytes=await file.arrayBuffer();if(generation!==echoFileGeneration||mode!=='echo')return;
+  const decoded=await ac.decodeAudioData(bytes);if(generation!==echoFileGeneration||mode!=='echo')return;
+  if(!decoded.length||decoded.duration>600)throw Error('duration');
+  echoFileBuffer=decoded;echoFileName=file.name;say('読み込み完了。PLAY FILEで加工音を再生できます。');
+ }catch(e){if(generation===echoFileGeneration)say('読み込みに失敗しました。10分以内の対応音声ファイルを選んでください。');}
+ finally{if(generation===echoFileGeneration){echoFileLoading=false;renderControls();updateStage();}}
+}
+async function startEchoFile(){
+ if(remoteId||mode!=='echo'||!echoFileBuffer||echoFileLoading||echoFileSource)return;
+ let generation=++echoFileGeneration;micGeneration++;stopMic();echoDemo=false;echoInput='file';
+ if(!await unlock()||generation!==echoFileGeneration||mode!=='echo')return;
+ let source=ac.createBufferSource(),gain=ac.createGain(),analyser=ac.createAnalyser();
+ source.buffer=echoFileBuffer;source.loop=echoFileLoop;gain.gain.value=.65;analyser.fftSize=1024;
+ source.connect(gain);gain.connect(analyser);gain.connect(convolver);gain.connect(delay);
+ echoFileSource=source;echoFileGain=gain;echoFileAnalyser=analyser;echoFileData=new Float32Array(analyser.fftSize);
+ source.onended=()=>{if(echoFileSource===source){stopEchoFile();renderControls();updateStage();say('ファイル再生が終了しました。');}};
+ applyEcho();try{source.start();markStarted();say('FILE FX · 加工音のみを再生中。');}catch{stopEchoFile();say('ファイルの再生を開始できませんでした。');}
+ renderControls();updateStage();
+}
 async function toggleMic(){
  if(remoteId){say('マイクの開始・停止はミキサー本体のEcho画面から操作してください。');return}
  if(mic){stopMic();renderControls();updateStage();say('マイクを停止しました。');return;}
  if(micPending)return;
  if(!navigator.mediaDevices?.getUserMedia){say('マイクを使用できないブラウザです。DEMOで音を試せます。');return;}
- let generation=++micGeneration;micPending=true;renderControls();try{if(!await unlock())throw Error('audio unavailable');let stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
+ stopEchoFile();echoDemo=false;echoInput='mic';let generation=++micGeneration;micPending=true;renderControls();try{if(!await unlock())throw Error('audio unavailable');let stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
  if(mode!=='echo'||generation!==micGeneration){stream.getTracks().forEach(t=>t.stop());return}mic=stream;for(const track of stream.getAudioTracks())track.addEventListener('ended',()=>{if(mic===stream){stopMic();renderControls();updateStage();say('マイク入力が終了しました。')}},{once:true});micSource=ac.createMediaStreamSource(mic);micAnalyser=ac.createAnalyser();micAnalyser.fftSize=1024;micData=new Float32Array(micAnalyser.fftSize);let f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=160;micSource.connect(micAnalyser);micSource.connect(f);f.connect(convolver);f.connect(delay);applyEcho();markStarted();say('マイク入力は端末内でのみ処理されます。ヘッドホン推奨。');
  }catch(e){say('マイクを開始できませんでした。権限を確認するかDEMOをお試しください。');}finally{micPending=false;renderControls();updateStage()}
 }
@@ -178,17 +225,17 @@ async function playToy(){
  if(!await unlock()||generation!==playGeneration)return;
  if(mode==='ambient'){if(recordState==='playing'||ambientAuto)return;if(recordEvents.length||recordState==='recording')await resumeLoop(generation);else await startAmbientAuto(generation)}
  else if(mode==='gravity'){if(!gravityAuto){gravityAuto=true;gravityTimer=0;markStarted();say('自動落下中。タップで粒を追加できます。')}}
- else if(mode==='echo'){if(!echoDemo&&!mic)await setEchoDemo(true,false,generation)}
+ else if(mode==='echo'){if(echoFileSource||mic||echoDemo||echoFileLoading)return;if(echoInput==='file'&&echoFileBuffer)await startEchoFile();else await setEchoDemo(true,false,generation)}
  else if(mode==='orbit'){if(!orbitRunning)await setOrbit(true,false,generation)}
  else if(mode==='rain'){if(!rainRunning)await setRain(true,false,generation)}
  renderControls();updateStage();
 }
 function stopToy(){
- playGeneration++;micGeneration++;gravityAuto=false;stopAuto();stopHeld();pauseLoop();echoDemo=false;orbitRunning=false;rainRunning=false;stopMic();balls.length=0;drops.length=0;ripples.length=0;
+ playGeneration++;micGeneration++;gravityAuto=false;stopAuto();stopHeld();pauseLoop();echoDemo=false;orbitRunning=false;rainRunning=false;stopEchoFile();stopMic();balls.length=0;drops.length=0;ripples.length=0;
  renderControls();updateStage();say('停止しました。残響は自然に減衰します。');
 }
-function isPlaying(){if(remoteId)return remoteLive&&remoteRunning;return mode==='ambient'?(ambientAuto||recordState==='playing'||recordState==='recording'||held.size>0):mode==='gravity'?(gravityAuto||balls.length>0):mode==='echo'?(echoDemo||!!mic||remoteMicActive):mode==='orbit'?orbitRunning:mode==='rain'?(rainRunning||drops.length>0):false}
-function playbackLabel(){if(remoteId)return remoteLive?remotePlayback:'CONNECTING';if(mode==='ambient'){if(recordState==='recording')return 'RECORDING';if(recordState==='playing')return 'LOOP';if(ambientAuto)return 'AUTO PLAY';if(recordState==='paused')return 'LOOP READY';if(held.size)return 'LIVE'}if(mode==='echo'&&(mic||remoteMicActive))return 'MIC LIVE';return isPlaying()?'AUTO PLAY':'STOPPED'}
+function isPlaying(){if(remoteId)return remoteLive&&remoteRunning;return mode==='ambient'?(ambientAuto||recordState==='playing'||recordState==='recording'||held.size>0):mode==='gravity'?(gravityAuto||balls.length>0):mode==='echo'?(echoDemo||!!mic||!!echoFileSource||remoteMicActive):mode==='orbit'?orbitRunning:mode==='rain'?(rainRunning||drops.length>0):false}
+function playbackLabel(){if(remoteId)return remoteLive?remotePlayback:'CONNECTING';if(mode==='ambient'){if(recordState==='recording')return 'RECORDING';if(recordState==='playing')return 'LOOP';if(ambientAuto)return 'AUTO PLAY';if(recordState==='paused')return 'LOOP READY';if(held.size)return 'LIVE'}if(mode==='echo'&&echoFileSource)return 'FILE FX';if(mode==='echo'&&(mic||remoteMicActive))return 'MIC LIVE';return isPlaying()?'AUTO PLAY':'STOPPED'}
 function stopTilt(message=''){clearTimeout(tiltTimer);window.removeEventListener('deviceorientation',onTilt);tiltEnabled=false;tiltPending=false;tilt=0;if(remoteId)sendRemote({type:'tilt',value:0});else refreshAmbientFilter();renderControls();if(message)say(message)}
 async function toggleTilt(){
  if(tiltEnabled||tiltPending){stopTilt();return}
@@ -218,12 +265,12 @@ canvas.addEventListener('pointerdown',e=>{e.preventDefault();let{x,y}=loc(e);try
 canvas.addEventListener('pointermove',e=>{if(mode!=='ambient'||!touchPositions.has(e.pointerId))return;let{x,y}=loc(e);if(remoteId)sendRemote({type:'move',id:e.pointerId,x,y});performMove(e.pointerId,x,y)});
 function endTouch(e){if(remoteId)sendRemote({type:'up',id:e.pointerId});performUp(e.pointerId)}
 canvas.addEventListener('pointerup',endTouch);canvas.addEventListener('pointercancel',endTouch);canvas.addEventListener('lostpointercapture',endTouch);
-window.addEventListener('pagehide',()=>{if(remoteId)sendRemote({type:'gone'});stopAuto();stopHeld();stopMic();if(ac&&!embedded)ac.suspend()});
+window.addEventListener('pagehide',()=>{if(remoteId)sendRemote({type:'gone'});stopAuto();stopHeld();stopEchoFile();stopMic();if(ac&&!embedded)ac.suspend()});
 $('clear').onclick=()=>{if(remoteId){sendRemote({type:'clear'});return}clearToy()};
 async function dropFive(){let generation=playGeneration;if(!await unlock()||mode!=='gravity'||generation!==playGeneration)return;markStarted();for(let j=0;j<5;j++)spawnBall(.15+Math.random()*.7,.12+Math.random()*.15)}
 async function setOrbit(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='orbit'||generation!==playGeneration)return;orbitRunning=!!value;if(orbitRunning)markStarted();renderControls();updateStage()}
 async function setRain(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='rain'||generation!==playGeneration)return;rainRunning=!!value;if(rainRunning){markStarted();rainTimer=0}renderControls();updateStage()}
-async function setEchoDemo(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='echo'||generation!==playGeneration)return;echoDemo=!!value;if(echoDemo){markStarted();applyEcho();lastDemo=0;}else if(!mic)resetFX();renderControls();updateStage()}
+async function setEchoDemo(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='echo'||generation!==playGeneration)return;if(value){stopEchoFile();micGeneration++;stopMic();echoInput='demo';}echoDemo=!!value;if(echoDemo){markStarted();applyEcho();lastDemo=0;}else if(!mic&&!echoFileSource)resetFX();renderControls();updateStage()}
 function sendRemote(command){if(!remoteBus)return false;if(!remoteLive&&!['hello','gone'].includes(command.type)){say('ミキサーとの接続待ちです。');return false}try{remoteBus.postMessage({kind:'command',remote:remoteKey,toy:mode,command});return true}catch{say('ミキサーへの通信に失敗しました。');return false}}
 function ambientPoints(){return [...Array.from(touchPositions.entries()).filter(([id])=>held.has(id)).map(([,v])=>v),...Array.from(loopVoices.values()).filter(Boolean).map(v=>({x:v.x,y:v.y})),...autoVoices.map(v=>({x:v.x,y:v.y}))]}
 function kickPoints(){return Array.from(touchPositions.entries()).filter(([id])=>!held.has(id)).map(([,v])=>v)}
@@ -301,7 +348,7 @@ if(remoteId&&typeof BroadcastChannel!=='undefined'){
   sendRemote({type:'hello'});
  },2000);
 }
-$('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大4本の指でタッチして演奏。横で音程、縦でフィルター。4音を押さえたまま5本目以降でキック。PLAYで自動演奏。REC LOOPで演奏イベントを記録、FINISH RECでループ再生。STOPしてもループは保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整。PLAY時はAUTO RATEで自動落下の頻度を調整できます。</p><p><b>Echo</b> — START MIC FXで加工音のみを出力（ヘッドホン推奨）。マイク音声は端末内で処理され、サーバーには送信しません。マイク単独の録音機能ではありません。録音はMixerのRECORD MIXで行います。リモートからマイクの開始・停止はできません。DEMOはマイク不要。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。PLAYで動き、軌道のタップで位相を変更。</p><p><b>Rain</b> — PLAYで雨を生成し、AUTO DENSITYで雨量を調整。音階・音色を選択し、タップでも雫を作れます。</p>';$('dialog').showModal()};
+$('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大4本の指でタッチして演奏。横で音程、縦でフィルター。4音を押さえたまま5本目以降でキック。PLAYで自動演奏。REC LOOPで演奏イベントを記録、FINISH RECでループ再生。STOPしてもループは保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整。PLAY時はAUTO RATEで自動落下の頻度を調整できます。</p><p><b>Echo</b> — START MIC FXで加工音のみを出力（ヘッドホン推奨）。マイク音声は端末内で処理され、サーバーには送信しません。マイク単独の録音機能ではありません。録音はMixerのRECORD MIXで行います。リモートからマイクの開始・停止はできません。DEMOはマイク不要。LOAD AUDIOでWAV・MP3などを端末内に読み込み、PLAY FILEで加工音のみを再生。LOOPを切り替えられます。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。PLAYで動き、軌道のタップで位相を変更。</p><p><b>Rain</b> — PLAYで雨を生成し、AUTO DENSITYで雨量を調整。音階・音色を選択し、タップでも雫を作れます。</p>';$('dialog').showModal()};
 $('close').onclick=()=>$('dialog').close();
 function resize(){let rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;let oldW=W,oldH=H;W=rect.width;H=rect.height;dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);g.setTransform(dpr,0,0,dpr,0,0);if(oldW>1&&oldH>1){balls.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH});drops.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH;b.target*=H/oldH});ripples.forEach(r=>{r.x*=W/oldW;r.y*=H/oldH})}}
 new ResizeObserver(resize).observe(canvas);
@@ -360,10 +407,10 @@ function drawRipples(c,dt,speed=40){for(let i=ripples.length-1;i>=0;i--){let r=r
 function drawEcho(t,dt){
  let c=configs.echo.color;
  if(echoDemo&&t-lastDemo>1700){lastDemo=t;let n=[48,60,55,67,62,69,72,57][demoIndex++%8];note(n,.11,2.3,'BELL',Math.sin(t*.001)*.7,1);echoEnergy=.9;ripples.push({x:W*.5,y:H*.5,age:0,life:4})}
- if(micAnalyser&&micData){micAnalyser.getFloatTimeDomainData(micData);let sum=0;for(let v of micData)sum+=v*v;echoEnergy=Math.max(echoEnergy*.96,Math.sqrt(sum/micData.length)*5)}else echoEnergy*=Math.pow(.33,dt);
+ let signal=echoFileData||micData,analyser=echoFileAnalyser||micAnalyser;if(analyser&&signal){analyser.getFloatTimeDomainData(signal);let sum=0;for(let v of signal)sum+=v*v;echoEnergy=Math.max(echoEnergy*.96,Math.sqrt(sum/signal.length)*5)}else echoEnergy*=Math.pow(.33,dt);
  let cy=H/2,energy=clamp(echoEnergy,0,1);
  glow(W/2,cy,Math.min(W,H)*.56,c,.19+energy*.2);
- for(let i=0;i<5;i++){g.beginPath();for(let x=0;x<W;x+=3){let p=x/W,env=Math.sin(p*Math.PI),q=micData?micData[Math.min(micData.length-1,Math.floor(p*(micData.length-1)))]*H*.34:Math.sin(p*(8+i*2)*Math.PI+t*.002+i)*H*(.013+energy*.18);let y=cy+q*env+Math.sin(p*15+t*.001+i)*env*8*(i+1);if(x===0)g.moveTo(x,y);else g.lineTo(x,y)}g.strokeStyle=rgba(c,.12+(4-i)*.1);g.lineWidth=i===0?2:1;g.stroke()}
+ for(let i=0;i<5;i++){g.beginPath();for(let x=0;x<W;x+=3){let p=x/W,env=Math.sin(p*Math.PI),q=signal?signal[Math.min(signal.length-1,Math.floor(p*(signal.length-1)))]*H*.34:Math.sin(p*(8+i*2)*Math.PI+t*.002+i)*H*(.013+energy*.18);let y=cy+q*env+Math.sin(p*15+t*.001+i)*env*8*(i+1);if(x===0)g.moveTo(x,y);else g.lineTo(x,y)}g.strokeStyle=rgba(c,.12+(4-i)*.1);g.lineWidth=i===0?2:1;g.stroke()}
  for(let j=0;j<4;j++)circle(W/2,cy,(Math.min(W,H)*.075)*(j+1)+Math.sin(t*.0008+j)*5+energy*(j+1)*8,null,rgba(c,.07+energy*.08));
  toyFace(W*.5,H*.30+Math.sin(t*.002)*3,Math.min(23,H*.095)*(1+energy*.16),c,'ghost',energy);drawRipples(c,dt,35)
 }
@@ -392,7 +439,7 @@ function updateStage(){
  $('stageLabel').textContent=label[mode];let info='';
  if(mode==='ambient'){info=(remoteId?remoteVoiceCount:held.size)+'/4 TOUCH VOICES';if(ambientAuto)info+=' · AUTO';if(recordState==='recording')info+='  · REC '+(remoteId?remoteRecordProgress:Math.min(100,Math.round((performance.now()-recordStart)/1000/loopDuration()*100)))+'%';if(recordState==='playing')info+='  · LOOP';if(recordState==='paused')info+='  · LOOP READY'}
  if(mode==='gravity')info=(remoteId&&remoteVisual?.balls?remoteVisual.balls.length:balls.length)+' PARTICLES'+(gravityAuto?' · AUTO':'');
- if(mode==='echo')info=(mic||remoteMicActive)?'MIC ACTIVE':echoDemo?'DEMO MODE':'MIC OFF';
+ if(mode==='echo')info=echoFileSource||remotePlayback==='FILE FX'?'FILE FX':(mic||remoteMicActive)?'MIC ACTIVE':echoDemo?'DEMO MODE':echoFileBuffer?'FILE READY':'INPUT OFF';
  if(mode==='orbit')info=settings.orbit.bpm+' BPM  · '+planets.filter(p=>p.enabled).length+' ACTIVE';
  if(mode==='rain')info=rainRunning?'RAIN ON':'RAIN OFF';
  $('stageInfo').textContent=info;
