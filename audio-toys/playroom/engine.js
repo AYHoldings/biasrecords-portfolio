@@ -5,7 +5,7 @@ const configs={
  gravity:{name:'Gravity',icon:'↓',type:'PHYSICS INSTRUMENT',sub:'Drop & bounce',desc:'音の粒を落とす。跳ね返るたびに旋律が生まれる。',color:'#ffd08c',soft:'#46351e',bg:'#58423e',hint:'DROP A PARTICLE',hint2:'タップして落とす / Tap anywhere',foot:'POSITION = PITCH　 IMPACT = VELOCITY'},
  echo:{name:'Echo',icon:'≋',type:'VOICE TRANSFORMER',sub:'Speak & decay',desc:'マイクまたは音声ファイルを残響で加工。録音はミキサーのRECORD MIX。',color:'#d9abff',soft:'#39294c',bg:'#4d3e60',hint:'LISTEN TO THE SPACE',hint2:'MIC FX / LOAD AUDIO / DEMO',foot:'MIC / FILE INPUT　 ·　 WET SIGNAL ONLY'},
  orbit:{name:'Orbit',icon:'◎',type:'ORBITAL SEQUENCER',sub:'Space & rhythm',desc:'惑星を走らせる。異なる周期がポリリズムを作る。',color:'#9abaff',soft:'#253b61',bg:'#344568',hint:'START THE ORBITS',hint2:'軌道をタップして惑星の位置を変更',foot:'ONE REVOLUTION = ONE NOTE'},
- rain:{name:'Rain',icon:'⋱',type:'GENERATIVE SOUND FIELD',sub:'Fall & bloom',desc:'雨の粒に音程を与える。雨量を変えて、景色を聴く。',color:'#8ad5ff',soft:'#193d52',bg:'#324d66',hint:'MAKE IT RAIN',hint2:'タップで雫を追加 / Tap or start rain',foot:'X = PITCH　 Y = IMPACT POINT'}
+ rain:{name:'Rain',icon:'⋱',type:'GENERATIVE SOUND FIELD',sub:'Fall & bloom',desc:'雨粒の音と、重なり合う波紋から生まれる音の粒。雨量を変えて景色を聴く。',color:'#8ad5ff',soft:'#193d52',bg:'#324d66',hint:'MAKE IT RAIN',hint2:'タップで雫を追加 / Tap or start rain',foot:'X = PITCH / PAN　 ·　 RIPPLE INTERFERENCE'}
 };
 const params=new URLSearchParams(location.search);
 const embedded=params.get('embedded')==='1' && window.parent!==window && !!window.parent.AudioToysStudio;
@@ -21,9 +21,12 @@ const held=new Map(),touchPositions=new Map(),particles=[],balls=[],drops=[],rip
 const pitchClass=[0,2,4,7,9],freq=n=>440*2**((n-69)/12);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const scaleNote=(x,root=48,octs=3)=>{const k=clamp(Math.floor(x*(pitchClass.length*octs)),0,pitchClass.length*octs-1);return root+pitchClass[k%5]+12*Math.floor(k/5)};
-let settings={ambient:{tone:'AIR',filter:65,bars:8,bpm:80},gravity:{gravity:54,bounce:68,rate:42,tone:'GLASS'},echo:{space:72,delay:55,feedback:45},orbit:{bpm:90,tone:'PLUCK'},rain:{density:45,root:'C',tone:'DROPS'}};
+let settings={ambient:{tone:'AIR',filter:65,bars:8,bpm:80},gravity:{gravity:54,bounce:68,rate:42,tone:'GLASS'},echo:{space:72,delay:55,feedback:45},orbit:{bpm:90,tone:'PLUCK'},rain:{density:45,root:'C',tone:'DROPS',interference:65}};
 let mic=null,micSource=null,micAnalyser=null,micData=null,micPending=false,micGeneration=0,echoDemo=false,lastDemo=0,echoEnergy=0,demoIndex=0;
 let echoFileBuffer=null,echoFileName='',echoFileSource=null,echoFileGain=null,echoFileAnalyser=null,echoFileData=null,echoFileLoop=true,echoFileLoading=false,echoFileGeneration=0,echoInput='demo';
+const rainGrains=new Set(),rainGrainBuffers=new Map(),rainPairs=new Map(),rainSparks=[];
+let rainRippleSerial=0,rainNextGrain=0;
+const rainGrainWindow=Float32Array.from({length:64},(_,i)=>Math.sin(Math.PI*i/63)**2);
 let orbitRunning=false,rainRunning=false,rainTimer=0,ambientAuto=false,gravityAuto=false,ambientStep=0,ambientNext=0,gravityTimer=0,autoVoices=[],playGeneration=0,tiltEnabled=false,tiltPending=false,tiltTimer=0,tilt=0; let previous=performance.now(), now=previous;
 let recordState='idle',recordEvents=[],recordStart=0,recordTime=0,recordBpm=80,remoteRecorded=false,loopStart=0,loopCursor=0,loopVoices=new Map(),recordButton=null;
 const planetNotes=[48,55,62,69,72]; const planetBeats=[2,3,4,5,7]; const planets=planetBeats.map((beats,i)=>({beats,phase: i*0.16,flash:0,enabled:true,idx:i}));
@@ -67,7 +70,7 @@ function filterFor(y){return clamp(180+(1-y)*4200+(settings.ambient.filter-50)*3
 function moveVoice(v,x,y){if(!v||!audioReady())return;let t=ac.currentTime,n=scaleNote(x,45,3);v.x=x;v.y=y;v.o.frequency.setTargetAtTime(freq(n),t,.1);v.o2.frequency.setTargetAtTime(freq(n)*(settings.ambient.tone==='GLASS'?2:1.005),t,.1);v.f.frequency.setTargetAtTime(filterFor(y),t,.07);if(v.p.pan)v.p.pan.setTargetAtTime((x-.5)*1.5,t,.1);}
 function release(v){if(!v||!ac)return;try{let t=ac.currentTime;v.a.gain.cancelScheduledValues(t);v.a.gain.setTargetAtTime(.0001,t,.22);v.o.stop(t+1.1);v.o2.stop(t+1.1);v.o.onended=()=>{v.o.disconnect();v.o2.disconnect();v.mix.disconnect();v.f.disconnect();v.a.disconnect();v.p.disconnect()}}catch{}}
 function stopHeld(){held.forEach(release);held.clear();touchPositions.clear();loopVoices.forEach(release);loopVoices.clear();}
-function clearToy(reset=true){playGeneration++;micGeneration++;stopAuto();gravityAuto=false;stopHeld();stopEchoFile(true);stopMic();echoDemo=false;echoInput='demo';orbitRunning=false;rainRunning=false;balls.length=drops.length=ripples.length=particles.length=0;recordState='idle';recordEvents=[];loopCursor=0;tilt=0;started=false;planets.forEach((p,i)=>{p.phase=i*.16;p.flash=0;if(reset)p.enabled=true});$('hint').style.opacity=.8;say('');if(reset){renderControls();updateStage();}}
+function clearToy(reset=true){playGeneration++;micGeneration++;stopAuto();gravityAuto=false;stopHeld();stopRainGrains();stopEchoFile(true);stopMic();echoDemo=false;echoInput='demo';orbitRunning=false;rainRunning=false;balls.length=drops.length=ripples.length=particles.length=0;recordState='idle';recordEvents=[];loopCursor=0;tilt=0;started=false;planets.forEach((p,i)=>{p.phase=i*.16;p.flash=0;if(reset)p.enabled=true});$('hint').style.opacity=.8;say('');if(reset){renderControls();updateStage();}}
 function setMode(key){if((embedded||remoteId)&&configs[params.get('toy')])key=params.get('toy');if(!configs[key])key='ambient';if(key!==mode)clearToy(false);mode=key;let a=configs[key];document.documentElement.style.setProperty('--accent',a.color);document.documentElement.style.setProperty('--soft',a.soft);document.body.dataset.toy=key;$('name').textContent=a.name;$('series').textContent=a.type;$('description').textContent=a.desc;$('hint').innerHTML=a.hint+'<small>'+(remoteId&&key==='echo'?'MIC / FILEはSTUDIOで操作':a.hint2)+'</small>';$('stageFoot').textContent=a.foot;$('hint').style.opacity=started?0:.8;document.querySelectorAll('.tab').forEach(t=>{let current=t.dataset.mode===key;t.classList.toggle('active',current);t.setAttribute('aria-current',current?'page':'false')});renderControls();updateStage();if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);}
 Object.entries(configs).forEach(([key,c])=>{let b=document.createElement('button');b.className='tab';b.dataset.mode=key;b.innerHTML='<span class="symbol">'+c.icon+'</span><span><strong>'+c.name+'</strong><small>'+c.sub+'</small></span>';b.onclick=()=>setMode(key);$('nav').append(b)});
 function control(label,wide=false){let d=document.createElement('div');d.className='control'+(wide?' wide':'');if(label){let l=document.createElement('span');l.className='label';l.textContent=label;d.append(l)}$('controls').append(d);return d}
@@ -120,6 +123,9 @@ function renderControls(){
   let d=control('PLANETS',true),s=document.createElement('div');s.className='seg';planets.forEach((p,i)=>{let b=document.createElement('button');b.textContent=['2','3','4','5','7'][i];b.setAttribute('aria-label',p.beats+' beats');b.classList.toggle('selected',p.enabled);b.onclick=()=>{p.enabled=!p.enabled;if(remoteId)sendRemote({type:'planet',index:i,value:p.enabled});b.classList.toggle('selected',p.enabled)};s.append(b)});d.append(s);
  }else if(mode==='rain'){
   slider('AUTO DENSITY','density',5,100,'%');choices('KEY','root',['C','D','F','G','A']);choices('TONE','tone',['DROPS','GLASS','BELL'],true);
+  slider('INTERFERENCE','interference',0,100,'%');
+  let rainButton=action(rainRunning?'PAUSE RAIN':'START RAIN',()=>{if(remoteId)sendRemote({type:'rain',value:!rainRunning});else setRain(!rainRunning)},rainRunning?'selected':'primary');
+  rainButton.setAttribute('aria-pressed',String(rainRunning));rainButton.title='雨粒の自動生成を停止。残った波紋は干渉し続けます。';
  }
  if(remoteId){for(const el of $('controls').querySelectorAll('button,input')){if(!remoteLive)el.disabled=true;else if(!remoteAudio&&el.tagName==='BUTTON'&&/^(▶ PLAY|● REC LOOP|● NEW LOOP|■ FINISH REC|AUTO$|LOOP$|DEMO$|DROP 5$)/.test(el.textContent))el.disabled=true;}$('clear').disabled=!remoteLive;}
 }
@@ -231,11 +237,11 @@ async function playToy(){
  renderControls();updateStage();
 }
 function stopToy(){
- playGeneration++;micGeneration++;gravityAuto=false;stopAuto();stopHeld();pauseLoop();echoDemo=false;orbitRunning=false;rainRunning=false;stopEchoFile();stopMic();balls.length=0;drops.length=0;ripples.length=0;
+ playGeneration++;micGeneration++;gravityAuto=false;stopAuto();stopHeld();pauseLoop();echoDemo=false;orbitRunning=false;rainRunning=false;stopRainGrains();stopEchoFile();stopMic();balls.length=0;drops.length=0;ripples.length=0;
  renderControls();updateStage();say('停止しました。残響は自然に減衰します。');
 }
-function isPlaying(){if(remoteId)return remoteLive&&remoteRunning;return mode==='ambient'?(ambientAuto||recordState==='playing'||recordState==='recording'||held.size>0):mode==='gravity'?(gravityAuto||balls.length>0):mode==='echo'?(echoDemo||!!mic||!!echoFileSource||remoteMicActive):mode==='orbit'?orbitRunning:mode==='rain'?(rainRunning||drops.length>0):false}
-function playbackLabel(){if(remoteId)return remoteLive?remotePlayback:'CONNECTING';if(mode==='ambient'){if(recordState==='recording')return 'RECORDING';if(recordState==='playing')return 'LOOP';if(ambientAuto)return 'AUTO PLAY';if(recordState==='paused')return 'LOOP READY';if(held.size)return 'LIVE'}if(mode==='echo'&&echoFileSource)return 'FILE FX';if(mode==='echo'&&(mic||remoteMicActive))return 'MIC LIVE';return isPlaying()?'AUTO PLAY':'STOPPED'}
+function isPlaying(){if(remoteId)return remoteLive&&remoteRunning;return mode==='ambient'?(ambientAuto||recordState==='playing'||recordState==='recording'||held.size>0):mode==='gravity'?(gravityAuto||balls.length>0):mode==='echo'?(echoDemo||!!mic||!!echoFileSource||remoteMicActive):mode==='orbit'?orbitRunning:mode==='rain'?(rainRunning||drops.length>0||ripples.length>0):false}
+function playbackLabel(){if(remoteId)return remoteLive?remotePlayback:'CONNECTING';if(mode==='ambient'){if(recordState==='recording')return 'RECORDING';if(recordState==='playing')return 'LOOP';if(ambientAuto)return 'AUTO PLAY';if(recordState==='paused')return 'LOOP READY';if(held.size)return 'LIVE'}if(mode==='echo'&&echoFileSource)return 'FILE FX';if(mode==='echo'&&(mic||remoteMicActive))return 'MIC LIVE';if(mode==='rain'&&!rainRunning&&(drops.length||ripples.length))return 'RIPPLES';return isPlaying()?'AUTO PLAY':'STOPPED'}
 function stopTilt(message=''){clearTimeout(tiltTimer);window.removeEventListener('deviceorientation',onTilt);tiltEnabled=false;tiltPending=false;tilt=0;if(remoteId)sendRemote({type:'tilt',value:0});else refreshAmbientFilter();renderControls();if(message)say(message)}
 async function toggleTilt(){
  if(tiltEnabled||tiltPending){stopTilt();return}
@@ -245,7 +251,76 @@ async function toggleTilt(){
 }
 function onTilt(e){if(!Number.isFinite(e.gamma)||mode!=='ambient')return;if(!tiltEnabled){clearTimeout(tiltTimer);tiltPending=false;tiltEnabled=true;renderControls();say('端末の傾きがフィルターに反映されます。');}tilt=clamp(e.gamma,-60,60);if(remoteId)sendRemote({type:'tilt',value:tilt});else refreshAmbientFilter()}
 function spawnBall(x,y){if(balls.length>=70)balls.shift();balls.push({x:x*W,y:clamp(y*H,35,H-65),vx:(Math.random()-.5)*85,vy:0,r:5+Math.random()*10,age:0,bounces:0,hue:Math.random()});}
-function rainNote(x,y){let root={C:48,D:50,F:53,G:55,A:57}[settings.rain.root]||48;note(scaleNote(x,root,3),.14+Math.random()*.065,1.7+Math.random()*.8,settings.rain.tone,(x-.5)*1.6,1);ripples.push({x:x*W,y:y*H,age:0,life:2.8})}
+function rainRoot(){return {C:48,D:50,F:53,G:55,A:57}[settings.rain.root]||48}
+function rainNote(x,y){
+ if(remoteId)return;
+ let mix=settings.rain.interference/100;note(scaleNote(x,rainRoot(),3),(.14+Math.random()*.065)*(1-.38*mix),1.7+Math.random()*.8,settings.rain.tone,(x-.5)*1.6,1);
+ if(ripples.length>=48)ripples.shift();ripples.push({x:x*W,y:y*H,age:0,life:2.8,id:++rainRippleSerial});
+}
+function rainWaveSpeed(){return Math.max(38,Math.min(W,H)*.24)}
+function rainRadius(r){return 5+r.age*rainWaveSpeed()}
+// Two expanding circular wavefronts: find the actual points shared by both rings.
+function rainIntersections(a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),r=rainRadius(a),s=rainRadius(b);
+ if(d<.001||d>r+s||d<Math.abs(r-s))return null;
+ const along=(r*r-s*s+d*d)/(2*d),h=Math.sqrt(Math.max(0,r*r-along*along));
+ const ux=dx/d,uy=dy/d,x=a.x+along*ux,y=a.y+along*uy;
+ const angle=Math.acos(clamp((r*r+s*s-d*d)/(2*r*s),-1,1))/Math.PI;
+ const strength=Math.sqrt(Math.max(0,1-a.age/a.life)*Math.max(0,1-b.age/b.life))*(.25+.75*Math.sin(angle*Math.PI));
+ const points=[{x:x-h*uy,y:y+h*ux},{x:x+h*uy,y:y-h*ux}].filter((p,i)=>p.x>=0&&p.x<=W&&p.y>=0&&p.y<=H&&(i===0||h>.5));
+ return {points,angle,strength};
+}
+// Original, locally synthesized source buffers; each short window becomes a grain.
+function rainGrainBuffer(tone){
+ if(rainGrainBuffers.has(tone))return rainGrainBuffers.get(tone);
+ const b=ac.createBuffer(1,Math.floor(ac.sampleRate*2.1),ac.sampleRate),data=b.getChannelData(0);
+ for(let i=0;i<data.length;i++){
+  let t=i/ac.sampleRate,p=2*Math.PI*freq(60)*t;
+  data[i]=tone==='BELL'?.56*Math.sin(p)+.23*Math.sin(p*2.76)+.10*Math.sin(p*4.13):
+   tone==='GLASS'?.68*Math.sin(p)+.20*Math.sin(p*2.01)+.06*Math.sin(p*3.97):
+   .72*Math.sin(p)+.12*Math.sin(p*2.04)+.055*(Math.random()*2-1);
+ }
+ rainGrainBuffers.set(tone,b);return b;
+}
+function rainGrain(x,y,strength,angle){
+ if(remoteId||!audioReady()||rainGrains.size>=16||settings.rain.interference<=0)return false;
+ const t=ac.currentTime,mix=settings.rain.interference/100,px=clamp(x/W,0,.999),py=clamp(y/H,0,1);
+ const duration=.075+.11*strength,rate=2**((scaleNote(px,rainRoot()+12,3)-60)/12);
+ const source=ac.createBufferSource(),amp=ac.createGain(),filter=ac.createBiquadFilter(),pan=ac.createStereoPanner?ac.createStereoPanner():ac.createGain();
+ source.buffer=rainGrainBuffer(settings.rain.tone);source.playbackRate.value=rate;
+ filter.type='lowpass';filter.frequency.value=clamp(650+5200*Math.sin(angle*Math.PI)+1600*(1-py),500,8200);filter.Q.value=.65;
+ if(pan.pan)pan.pan.value=(px-.5)*1.8;
+ const level=(.022+.135*strength)*mix,env=Float32Array.from(rainGrainWindow,v=>v*level);
+ amp.gain.setValueCurveAtTime(env,t,duration);
+ source.connect(filter).connect(amp).connect(pan);pan.connect(master);pan.connect(convolver);pan.connect(delay);
+ const voice={source,amp,filter,pan};rainGrains.add(voice);
+ source.onended=()=>{rainGrains.delete(voice);for(const n of [source,filter,amp,pan])try{n.disconnect()}catch{}};
+ const offset=py*Math.max(0,source.buffer.duration-duration*rate-.003);
+ try{source.start(t,offset);source.stop(t+duration);return true}catch{source.onended();return false}
+}
+function stopRainGrains(){
+ rainPairs.clear();rainSparks.length=0;rainNextGrain=0;
+ for(const v of rainGrains){try{v.source.onended=null;v.source.stop();}catch{}for(const n of [v.source,v.filter,v.amp,v.pan])try{n.disconnect()}catch{}}
+ rainGrains.clear();
+}
+function processRainInterference(t){
+ if(remoteId||settings.rain.interference<=0||ripples.length<2)return;
+ const activePairs=new Set();let best=null;
+ for(let i=0;i<ripples.length;i++)for(let j=i+1;j<ripples.length;j++){
+  const a=ripples[i],b=ripples[j],key=a.id+':'+b.id;activePairs.add(key);
+  if(t<(rainPairs.get(key)||0))continue;
+  const hit=rainIntersections(a,b);if(!hit?.points.length||hit.strength<.07)continue;
+  const point=hit.points[Math.floor(Math.random()*hit.points.length)];
+  if(!best||hit.strength>best.strength)best={...hit,key,point};
+ }
+ for(const key of rainPairs.keys())if(!activePairs.has(key))rainPairs.delete(key);
+ if(t<rainNextGrain||!best)return;
+ if(rainGrain(best.point.x,best.point.y,best.strength,best.angle)){
+  rainNextGrain=t+80;rainPairs.set(best.key,t+220+180*(1-best.strength));
+  if(rainSparks.length>=32)rainSparks.shift();
+  rainSparks.push({...best.point,age:0,life:.55,strength:best.strength});
+ }
+}
 function spawnDrop(x,y){if(drops.length>100)drops.shift();drops.push({x:x*W,y:-20-Math.random()*70,target:clamp(y,0.13,.87)*H,speed:180+Math.random()*160,age:0})}
 function loc(e){let r=canvas.getBoundingClientRect();return{x:clamp((e.clientX-r.left)/r.width,0,0.999),y:clamp((e.clientY-r.top)/r.height,0,1)}}
 function performDown(id,x,y){
@@ -265,20 +340,20 @@ canvas.addEventListener('pointerdown',e=>{e.preventDefault();let{x,y}=loc(e);try
 canvas.addEventListener('pointermove',e=>{if(mode!=='ambient'||!touchPositions.has(e.pointerId))return;let{x,y}=loc(e);if(remoteId)sendRemote({type:'move',id:e.pointerId,x,y});performMove(e.pointerId,x,y)});
 function endTouch(e){if(remoteId)sendRemote({type:'up',id:e.pointerId});performUp(e.pointerId)}
 canvas.addEventListener('pointerup',endTouch);canvas.addEventListener('pointercancel',endTouch);canvas.addEventListener('lostpointercapture',endTouch);
-window.addEventListener('pagehide',()=>{if(remoteId)sendRemote({type:'gone'});stopAuto();stopHeld();stopEchoFile();stopMic();if(ac&&!embedded)ac.suspend()});
+window.addEventListener('pagehide',()=>{if(remoteId)sendRemote({type:'gone'});stopAuto();stopHeld();stopRainGrains();stopEchoFile();stopMic();if(ac&&!embedded)ac.suspend()});
 $('clear').onclick=()=>{if(remoteId){sendRemote({type:'clear'});return}clearToy()};
 async function dropFive(){let generation=playGeneration;if(!await unlock()||mode!=='gravity'||generation!==playGeneration)return;markStarted();for(let j=0;j<5;j++)spawnBall(.15+Math.random()*.7,.12+Math.random()*.15)}
 async function setOrbit(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='orbit'||generation!==playGeneration)return;orbitRunning=!!value;if(orbitRunning)markStarted();renderControls();updateStage()}
-async function setRain(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='rain'||generation!==playGeneration)return;rainRunning=!!value;if(rainRunning){markStarted();rainTimer=0}renderControls();updateStage()}
+async function setRain(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='rain'||generation!==playGeneration)return;rainRunning=!!value;if(rainRunning){markStarted();rainTimer=0;say('雨粒と波紋の干渉を再生中。');}else say('新しい雨粒を停止。残った波紋は自然に消えます。');renderControls();updateStage()}
 async function setEchoDemo(value,silent=false,generation=++playGeneration){if(!silent&&value&&!await unlock())return;if(mode!=='echo'||generation!==playGeneration)return;if(value){stopEchoFile();micGeneration++;stopMic();echoInput='demo';}echoDemo=!!value;if(echoDemo){markStarted();applyEcho();lastDemo=0;}else if(!mic&&!echoFileSource)resetFX();renderControls();updateStage()}
 function sendRemote(command){if(!remoteBus)return false;if(!remoteLive&&!['hello','gone'].includes(command.type)){say('ミキサーとの接続待ちです。');return false}try{remoteBus.postMessage({kind:'command',remote:remoteKey,toy:mode,command});return true}catch{say('ミキサーへの通信に失敗しました。');return false}}
 function ambientPoints(){return [...Array.from(touchPositions.entries()).filter(([id])=>held.has(id)).map(([,v])=>v),...Array.from(loopVoices.values()).filter(Boolean).map(v=>({x:v.x,y:v.y})),...autoVoices.map(v=>({x:v.x,y:v.y}))]}
 function kickPoints(){return Array.from(touchPositions.entries()).filter(([id])=>!held.has(id)).map(([,v])=>v)}
-function visualState(){if(mode==='ambient')return {points:ambientPoints(),kicks:kickPoints()};if(mode==='gravity')return {balls:balls.map(b=>({...b,x:b.x/W,y:b.y/H,vx:b.vx/W,vy:b.vy/H}))};if(mode==='rain')return {drops:drops.map(d=>({...d,x:d.x/W,y:d.y/H,target:d.target/H,speed:d.speed/H}))};if(mode==='orbit')return {phases:planets.map(p=>({phase:p.phase,flash:p.flash}))};return null}
+function visualState(){if(mode==='ambient')return {points:ambientPoints(),kicks:kickPoints()};if(mode==='gravity')return {balls:balls.map(b=>({...b,x:b.x/W,y:b.y/H,vx:b.vx/W,vy:b.vy/H}))};if(mode==='rain')return {drops:drops.map(d=>({...d,x:d.x/W,y:d.y/H,target:d.target/H,speed:d.speed/H})),ripples:ripples.map(r=>({...r,x:r.x/W,y:r.y/H})),sparks:rainSparks.map(r=>({...r,x:r.x/W,y:r.y/H}))};if(mode==='orbit')return {phases:planets.map(p=>({phase:p.phase,flash:p.flash}))};return null}
 function getState(includeVisual=false){return {visual:includeVisual?visualState():undefined,toy:mode,settings:{...settings[mode]},recordState,recordProgress:recordState==='recording'?clamp(Math.round((performance.now()-recordStart)/1000/loopDuration()*100),0,100):0,recorded:!!(recordEvents.length&&recordTime),ambientAuto,gravityAuto,orbitRunning,rainRunning,echoDemo,mic:!!mic,micPending,planets:planets.map(p=>p.enabled),started,voices:held.size,running:isPlaying(),playback:playbackLabel()}}
 function applySetting(key,value){if(!(key in settings[mode]))return;
  let old=settings[mode][key];if(typeof old!==typeof value)return;
- if(typeof value==='number'){let bounds={filter:[0,100],bars:[8,16],bpm:[40,160],gravity:[15,100],bounce:[20,90],rate:[10,100],space:[0,100],delay:[5,100],feedback:[0,85],density:[5,100]}[key];if(!bounds||!Number.isFinite(value))return;value=clamp(value,bounds[0],bounds[1]);if(key==='bars')value=value>=12?16:8;}else{let valid={ambient:{tone:['AIR','WARM','GLASS']},gravity:{tone:['GLASS','WARM','BELL']},orbit:{tone:['PLUCK','BELL','WARM']},rain:{tone:['DROPS','GLASS','BELL'],root:['C','D','F','G','A']}}[mode]?.[key];if(!valid?.includes(value))return}
+ if(typeof value==='number'){let bounds={filter:[0,100],bars:[8,16],bpm:[40,160],gravity:[15,100],bounce:[20,90],rate:[10,100],space:[0,100],delay:[5,100],feedback:[0,85],density:[5,100],interference:[0,100]}[key];if(!bounds||!Number.isFinite(value))return;value=clamp(value,bounds[0],bounds[1]);if(key==='bars')value=value>=12?16:8;}else{let valid={ambient:{tone:['AIR','WARM','GLASS']},gravity:{tone:['GLASS','WARM','BELL']},orbit:{tone:['PLUCK','BELL','WARM']},rain:{tone:['DROPS','GLASS','BELL'],root:['C','D','F','G','A']}}[mode]?.[key];if(!valid?.includes(value))return}
  settings[mode][key]=value;if(mode==='ambient'){if(key==='filter')refreshAmbientFilter();if(key==='tone')refreshAmbientTone();if(key==='bpm'&&old!==value)restartLoop();}
  if(mode==='echo')applyEcho();renderControls();updateStage()
 }
@@ -322,7 +397,7 @@ if(remoteId&&typeof BroadcastChannel!=='undefined'){
   remoteLive=true;remoteAudio=!!a.audio;remoteLast=Date.now();banner.textContent=remoteAudio?'STUDIO REMOTE · 接続済み / 音声はミキサーから出力':'STUDIO REMOTE · ミキサーのSTART AUDIOを押してください。';
   let q=a.toys[mode];remoteRecordProgress=q.recordProgress||0;remoteVoiceCount=q.voices||0;remoteVisual=q.visual||null;
   if(mode==='gravity'&&remoteVisual?.balls){balls.splice(0,balls.length,...remoteVisual.balls.map(b=>({...b,x:b.x*W,y:b.y*H,vx:b.vx*W,vy:b.vy*H})));}
-  if(mode==='rain'&&remoteVisual?.drops){drops.splice(0,drops.length,...remoteVisual.drops.map(d=>({...d,x:d.x*W,y:d.y*H,target:d.target*H,speed:d.speed*H})));}
+  if(mode==='rain'&&remoteVisual?.drops){drops.splice(0,drops.length,...remoteVisual.drops.map(d=>({...d,x:d.x*W,y:d.y*H,target:d.target*H,speed:d.speed*H})));ripples.splice(0,ripples.length,...(remoteVisual.ripples||[]).map(r=>({...r,x:r.x*W,y:r.y*H})));rainSparks.splice(0,rainSparks.length,...(remoteVisual.sparks||[]).map(r=>({...r,x:r.x*W,y:r.y*H})));}
   if(mode==='orbit'&&remoteVisual?.phases)planets.forEach((p,i)=>{if(remoteVisual.phases[i])Object.assign(p,remoteVisual.phases[i]);});let snapshot=JSON.stringify([a.audio,q.settings,q.recordState,q.recorded,q.ambientAuto,q.gravityAuto,q.orbitRunning,q.rainRunning,q.echoDemo,q.mic,q.planets,q.running,q.playback,q.started]);
   if(reconnecting||snapshot!==remoteSnapshot){
    remoteSnapshot=snapshot;remoteRunning=!!q.running;remotePlayback=q.playback||(remoteRunning?'AUTO PLAY':'STOPPED');
@@ -348,9 +423,9 @@ if(remoteId&&typeof BroadcastChannel!=='undefined'){
   sendRemote({type:'hello'});
  },2000);
 }
-$('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大4本の指でタッチして演奏。横で音程、縦でフィルター。4音を押さえたまま5本目以降でキック。PLAYで自動演奏。REC LOOPで演奏イベントを記録、FINISH RECでループ再生。STOPしてもループは保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整。PLAY時はAUTO RATEで自動落下の頻度を調整できます。</p><p><b>Echo</b> — START MIC FXで加工音のみを出力（ヘッドホン推奨）。マイク音声は端末内で処理され、サーバーには送信しません。マイク単独の録音機能ではありません。録音はMixerのRECORD MIXで行います。リモートからマイクの開始・停止はできません。DEMOはマイク不要。LOAD AUDIOでWAV・MP3などを端末内に読み込み、PLAY FILEで加工音のみを再生。LOOPを切り替えられます。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。PLAYで動き、軌道のタップで位相を変更。</p><p><b>Rain</b> — PLAYで雨を生成し、AUTO DENSITYで雨量を調整。音階・音色を選択し、タップでも雫を作れます。</p>';$('dialog').showModal()};
+$('help').onclick=()=>{$('instructions').innerHTML='<p><b>Ambient</b> — 画面を最大4本の指でタッチして演奏。横で音程、縦でフィルター。4音を押さえたまま5本目以降でキック。PLAYで自動演奏。REC LOOPで演奏イベントを記録、FINISH RECでループ再生。STOPしてもループは保持します（最大8/16小節）。</p><p><b>Gravity</b> — タップで粒を落とし、衝突で発音。重力と反発を調整。PLAY時はAUTO RATEで自動落下の頻度を調整できます。</p><p><b>Echo</b> — START MIC FXで加工音のみを出力（ヘッドホン推奨）。マイク音声は端末内で処理され、サーバーには送信しません。マイク単独の録音機能ではありません。録音はMixerのRECORD MIXで行います。リモートからマイクの開始・停止はできません。DEMOはマイク不要。LOAD AUDIOでWAV・MP3などを端末内に読み込み、PLAY FILEで加工音のみを再生。LOOPを切り替えられます。</p><p><b>Orbit</b> — 2・3・4・5・7拍の異なる周期を持つ惑星。PLAYで動き、軌道のタップで位相を変更。</p><p><b>Rain</b> — PLAYで雨を生成し、AUTO DENSITYで雨量を調整。音階・音色を選択し、タップでも雫を作れます。INTERFERENCEで波紋の交差から生まれるグレインの量を調整（0%で元のRain）。PAUSE RAINは新しい雨粒だけ止め、残る波紋を聴けます。通常のSTOPは干渉も停止します。</p>';$('dialog').showModal()};
 $('close').onclick=()=>$('dialog').close();
-function resize(){let rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;let oldW=W,oldH=H;W=rect.width;H=rect.height;dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);g.setTransform(dpr,0,0,dpr,0,0);if(oldW>1&&oldH>1){balls.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH});drops.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH;b.target*=H/oldH});ripples.forEach(r=>{r.x*=W/oldW;r.y*=H/oldH})}}
+function resize(){let rect=canvas.getBoundingClientRect();if(rect.width<2||rect.height<2)return;let oldW=W,oldH=H;W=rect.width;H=rect.height;dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);g.setTransform(dpr,0,0,dpr,0,0);if(oldW>1&&oldH>1){balls.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH});drops.forEach(b=>{b.x*=W/oldW;b.y*=H/oldH;b.target*=H/oldH});ripples.forEach(r=>{r.x*=W/oldW;r.y*=H/oldH});rainSparks.forEach(r=>{r.x*=W/oldW;r.y*=H/oldH})}}
 new ResizeObserver(resize).observe(canvas);
 function rgba(hex,a){let n=parseInt(hex.slice(1),16);return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')'}
 function circle(x,y,r,fill,stroke,width=1){g.beginPath();g.arc(x,y,Math.max(0,r),0,Math.PI*2);if(fill){g.fillStyle=fill;g.fill()}if(stroke){g.strokeStyle=stroke;g.lineWidth=width;g.stroke()}}
@@ -432,7 +507,11 @@ function drawRain(dt,t){
  let c=configs.rain.color;if(rainRunning&&(!remoteId||!remoteVisual)){rainTimer-=dt;if(rainTimer<=0){spawnDrop(Math.random()*.92+.04,.20+Math.random()*.66);rainTimer=Math.max(.055,(1.8-settings.rain.density*.017)*(.6+Math.random()*.8))}}
  cloud(W*.22,H*.17,18,'rgba(193,224,255,.28)');cloud(W*.77,H*.18,21,'rgba(193,224,255,.25)');for(let i=0;i<10;i++){let y=H*(.22+i*.072);line(0,y,W,y,rgba(c,.024))}
  for(let i=drops.length-1;i>=0;i--){let d=drops[i];d.y+=d.speed*dt;if(d.y>=d.target){rainNote(d.x/W,d.target/H);drops.splice(i,1);continue}line(d.x,d.y-17,d.x,d.y,rgba(c,.42),1.1);glow(d.x,d.y,13,c,.24);toyFace(d.x,d.y,5.5,c,'drop')}
- drawRipples(c,dt,48);
+ drawRipples(c,dt,rainWaveSpeed());
+ processRainInterference(t);
+ for(let i=rainSparks.length-1;i>=0;i--){const s=rainSparks[i];s.age+=dt;if(s.age>=s.life){rainSparks.splice(i,1);continue}
+  const fade=(1-s.age/s.life)*(.35+.65*s.strength);glow(s.x,s.y,12+s.age*22,'#e6ffff',fade*.7);circle(s.x,s.y,2.2+s.age*6,rgba('#e6ffff',fade*.8),rgba(c,fade*.4));}
+
 }
 function updateStage(){
  let label={ambient:'VOICE FIELD',gravity:'PARTICLE CHAMBER',echo:'WET FX BUS',orbit:'POLYRHYTHMIC SYSTEM',rain:'PRECIPITATION FIELD'};
@@ -441,7 +520,7 @@ function updateStage(){
  if(mode==='gravity')info=(remoteId&&remoteVisual?.balls?remoteVisual.balls.length:balls.length)+' PARTICLES'+(gravityAuto?' · AUTO':'');
  if(mode==='echo')info=echoFileSource||remotePlayback==='FILE FX'?'FILE FX':(mic||remoteMicActive)?'MIC ACTIVE':echoDemo?'DEMO MODE':echoFileBuffer?'FILE READY':'INPUT OFF';
  if(mode==='orbit')info=settings.orbit.bpm+' BPM  · '+planets.filter(p=>p.enabled).length+' ACTIVE';
- if(mode==='rain')info=rainRunning?'RAIN ON':'RAIN OFF';
+ if(mode==='rain')info=(rainRunning?'RAIN ON':(drops.length||ripples.length)?'RIPPLE TAIL':'RAIN OFF')+' · '+(settings.rain.interference>0?'GRAINS '+settings.rain.interference+'%':'GRAINS OFF');
  $('stageInfo').textContent=info;
 }
 let lastInfo=0,lastFrame=performance.now();
